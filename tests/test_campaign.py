@@ -25,6 +25,13 @@ class Catalog(unittest.TestCase):
         with self.assertRaises(ValueError):
             campaign.number('retro06')
 
+    def test_dialogue_boundaries(self):
+        args = b'("tiny", "Hello (again)", 1, 2, false, 3)'
+        line = b'  scenario:communicate' + args + b' -- note\r\n'
+        self.assertEqual(campaign.SPEECH.findall(line), [args])
+        self.assertFalse(campaign.SPEECH.search(b'--' + line))
+        self.assertFalse(campaign.SPEECH.search(b'scenario:communicate("tiny", text,\n'))
+
     def test_guard_unexpected_endings(self):
         with self.assertRaises(ValueError):
             campaign.ending(b'-- scenario:loadLevel("01tutorial", "")\n')
@@ -43,7 +50,8 @@ class InstalledFiles(unittest.TestCase):
         except FileNotFoundError:
             raise unittest.SkipTest('Sem os dados locais da edição Steam')
         cls.root = src
-        cls.mods = dict(campaign.files(src))
+        cls.mods = dict(campaign.edits(src))
+        cls.ready = dict(campaign.files(src))
 
     def test_entry_points_and_no_key_prompt(self):
         for key in campaign.LEVELS:
@@ -96,6 +104,26 @@ class InstalledFiles(unittest.TestCase):
         for token in (b'navPoint01', b'l6b01_start', b'bigjumptoportal', b'save()',
                       b'SoundSystem.SLOT_AMBIENT', b'sounds.ambient.endfight'):
             self.assertIn(token, fight)
+
+    def test_ui_is_scheduled_with_the_scene(self):
+        outro = self.ready[campaign.CUT + '07outro/l07_cut.lua']
+        for number in range(1, 19):
+            self.assertEqual(outro.count(f'createScriptAction("behaviors.tinyvr_credit", true, {number})'.encode()), 1)
+        self.assertEqual(outro.count(b'createScriptAction("behaviors.tinyvr_credit", true, 0)'), 19)
+        dialogs = 0
+        for rel, text in self.ready.items():
+            if rel.startswith(campaign.CUT):
+                count = text.count(b'dofile("tinyvr/say.lua")')
+                self.assertEqual(count, len(campaign.SPEECH.findall(text)), rel)
+                dialogs += count
+        self.assertEqual(dialogs, 665)
+        episode = self.ready[campaign.BASE + 'episode1.lua']
+        for name in ('route', 'talk', 'credit'):
+            script = f'tinyvr_{name} = makeScriptedEvent "tinyvr_{name}.lua"'.encode()
+            self.assertEqual(episode.count(script), 1)
+        self.assertRegex((campaign.ROOT / 'lua/say.lua').read_text(encoding="utf8"),
+                         r'(?m)^return function\(who,words,')
+        self.assertFalse(campaign.SPEECH.search(b'--scenario:communicate("tiny", text)'))
 
     def test_other_sequences_remain_native(self):
         for k in ('05inside/l05_slide01', '06endfight/l06_cut04stampfer',

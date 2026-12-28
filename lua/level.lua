@@ -82,27 +82,43 @@ local function playView(level,actor)
   for _,child in ipairs(shown) do child.hidden=false end
 end
 
+local arriving=true
 local function frame(level)
   -- Restoring a checkpoint replaces the player, even if its ID is reused.
   local actor=level.worldModel:getTiny()
   if not actor then return end
   if not actor.playerProgress.cheated then actor.playerProgress.cheated=true end
   if not view then
-    view = dofile("tinyvr/view.lua")(level, native("eye"), note)
+    view = dofile("tinyvr/view.lua")(level, native("eye"), note, native("credit"))
     trace = dofile("tinyvr/pointers.lua")(level,native,note)
   end
   local body = actor.node.translationAbsolute
   local camera = level.camera
   local dir = camera.direction
+  local filming=actor:stateIs(Tiny.STATE_CUTSCENE)
+  -- The interior starts facing its outer wall after the opening warp.
+  -- Set the initial VR heading toward the hall. Do not rotate the player.
+  if arriving and not filming then
+    if level.name=="05inside" then
+      dir=Vector(-body.x,0,-body.z)
+    elseif level.name=="01tutorial" then
+      local bag=level.worldModel:getEntityByName("rucksack")
+      if bag and bag.node then
+        local goal=bag.node.translationAbsolute-body
+        dir=Vector(goal.x,0,goal.z)
+      end
+    end
+  end
   local status,paused,movie,target = begin(body.x,body.y,body.z,dir.x,dir.y,dir.z,camera.farPlane,
                        actor:stateIs(Tiny.STATE_ROCKET) and 1 or 0,
                        actor:stateIs(Tiny.STATE_CUT) and 1 or 0,
-                       actor:stateIs(Tiny.STATE_CUTSCENE) and 1 or 0)
+                       filming and 1 or 0)
   if status < 0 then
     shutdown()
     os.exit(status == -1 and 0 or 21)
   end
   if status == 0 then return end
+  if movie==0 and paused==0 then arriving=false end
   -- Only stop the level clock. The compositor and tracked input keep running.
   if paused==1 and not speed then
     speed=level.timeFactor

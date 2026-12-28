@@ -198,13 +198,15 @@ def catalog():
     return ("return {\n" + ",\n".join(rows) + "\n}\n").encode('utf8')
 
 
-def files(src):
+def edits(src):
     def read(rel):
         return (src / rel).read_bytes()
 
     episode = BASE + 'episode1.lua'
     data = require_once(read(episode), b'\n  behaviors = {',
-                        b'\n  behaviors = {\n    tinyvr_route = makeScriptedEvent "tinyvr_route.lua",')
+                        b'\n  behaviors = {\n    tinyvr_route = makeScriptedEvent "tinyvr_route.lua",'
+                        b'\n    tinyvr_credit = makeScriptedEvent "tinyvr_credit.lua",'
+                        b'\n    tinyvr_talk = makeScriptedEvent "tinyvr_talk.lua",')
     data = require_once(data, b'retro.nextLevel = "retro02"',
                         b'retro.nextLevel = os.getenv("TINYVR_RETRO") or "retro02"')
     yield episode, data.replace(b'pressakey = true', b'pressakey = false')
@@ -227,3 +229,32 @@ def files(src):
         yield name, read(name) + ('\n' + NATIVE.format("pick") + f'({mask})\n').encode('ascii')
     shader = 'assets/shaders/vignette_retro_fp.cg'
     yield shader, require_once(read(shader), b'mix(color, mask.rgb, mask.a)', b'color')
+
+
+# The installed calls fit on one line. Match the entire argument list, even
+# when a quoted phrase itself has parentheses, and leave comments untouched.
+SPEECH = re.compile(rb'(?m)^[ \t]*scenario:communicate(\([^\r\n]*?\))(?=[ \t]*(?:--[^\r\n]*)?\r?$)')
+CREDITS = re.compile(rb'(?m)^[ \t]*scenario:showQuadOverlay\("(?:textures\.credits\.page(\d\d))?"\)')
+
+
+def files(src):
+    """Preserve the original timeline, adding VR callbacks at its cues."""
+    changes = dict(edits(src))
+    for path in (src / CUT).rglob("*.lua"):
+        if path.is_symlink() or not path.resolve().is_relative_to(src):
+            continue
+        name = path.relative_to(src).as_posix()
+        source = changes.get(name)
+        if source is None:
+            source = path.read_bytes()
+        if SPEECH.search(source):
+            changes[name] = SPEECH.sub(rb'dofile("tinyvr/say.lua")\1\n\g<0>', source)
+    outro = CUT + "07outro/l07_cut.lua"
+
+    def credit(match):
+        number = int(match[1] or b'0')
+        action = f'createScriptAction("behaviors.tinyvr_credit", true, {number})'
+        return match[0] + b'\n' + action.encode('ascii')
+
+    changes[outro] = b'require "utility.scenarios"\n' + CREDITS.sub(credit, changes[outro])
+    return changes.items()

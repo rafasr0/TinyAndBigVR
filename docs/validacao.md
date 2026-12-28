@@ -2,7 +2,7 @@
 
 ## Sem Steam, jogo ou headset
 
-O comando `python tests/test_isolation.py` cria dados fictícios em diretórios temporários e executa 31 verificações do iniciador. Ele cobre duas sessões simultâneas, arquivos compartilhados, pastas redirecionadas, falhas na verificação dos saves, interrupção do processo filho e separação do perfil de simulação. Há verificações para o primeiro uso, quando a sessão VR ainda não criou um save local, e para o comportamento da sala de diagnóstico sem um runtime ativo.
+O comando `python tests/test_isolation.py` cria dados fictícios em diretórios temporários e verifica o iniciador em cenários normais e de erro. Ele cobre duas sessões simultâneas, arquivos compartilhados, pastas redirecionadas, falhas na verificação dos saves, interrupção do processo filho e separação do perfil de simulação. Há verificações para o primeiro uso, quando a sessão VR ainda não criou um save local, para o comportamento da sala de diagnóstico sem um runtime ativo e para a separação das preferências entre headset e simulação.
 
 O comando `python tests/test_device.py` compila o projeto e executa os testes de matemática e de botões. Em seguida abre uma janela OpenGL oculta com a mesma sala de `Testar-Quest.cmd`. O runtime simulado fica restrito ao processo de teste. Esta etapa requer a GPU NVIDIA e as dependências de compilação, mas dispensa a instalação do jogo.
 
@@ -30,10 +30,34 @@ Rode `python tests/verify.py` no diretório do projeto. A bateria compila o mód
 | rocket | O primeiro toque fixa o foguete. O segundo aciona o empuxo e move o objeto. As letras de impacto não devem bloquear a ferramenta em nenhum dos olhos. |
 | walk e turn | O personagem caminha, anda de lado, salta e respeita a direção de um giro de 30 graus. |
 | reset e fall | A câmera volta ao checkpoint pelo atalho e após uma queda. |
-| bridge e pyramid | As outras áreas abrem, o personagem se desloca e consegue pular. |
+| bridge e pyramid | A Ponte e a Pirâmide abrem, o personagem se desloca e consegue pular. |
 | quit | Segurar Y encerra a sessão sem precisar de teclado. |
 
 Os testes usam o carregador OpenXR, a camada de validação da Khronos, o OpenGL do jogo e texturas Direct3D 11 reais. Cada diretório de execução em `evidence` guarda os relatórios e os quadros selecionados. A cadência de entrada é simulada. O roteiro também verifica a assinatura do executável de prática e rejeita uma origem incompatível. Nenhum tempo medido aqui inclui compressão, rede, decodificação ou o compositor de um Quest.
+
+### Menu e campanha
+
+O comando `python tests/test_campaign.py` verifica o catálogo e as transformações feitas nos scripts do episódio. As verificações da edição instalada leem os arquivos originais sem iniciar o jogo. O teste cobre as entradas rápidas, o trecho de `05inside` que causava o erro de `visible`, o som do confronto final, o equipamento de cada fase e os eventos de legenda, crédito e saída.
+
+Com a Steam aberta, rode `python tests/verify_campaign.py`. Use `--case stages` para escolher um cenário. A opção `--case stages --evidence evidence/<pasta-da-execução>` confere uma captura existente sem abrir o jogo novamente.
+
+| Cenário | O que o teste exige |
+| --- | --- |
+| menu | Os dois gatilhos navegam, B volta, o painel de ajustes registra os valores, o cancelamento da saída funciona e o último desafio entra em pausa. |
+| pointer | O analógico e A escolhem a Ponte. O personagem anda, retorna ao checkpoint, recarrega a fase e retoma com B. |
+| journey | Nova campanha abre o filme e permite pular até a introdução do tutorial. |
+| film | O telão tem paralaxe, fica no lugar durante a inclinação e responde a X. A legenda espera A, desaparece na pausa e reaparece depois. |
+| lesson | O personagem anda com o analógico até a mochila. O objeto sai do mundo e o rádio fala. |
+| stages | Uma sessão percorre as seis fases, os sete desafios e os dois filmes pelo menu. Em cada mapa jogável são verificadas as ferramentas disponíveis e a diferença entre as vistas. |
+| campaign e retro | A cópia de teste recebe os eventos de saída dos mapas do grupo escolhido. São verificadas as transições até o epílogo ou a abertura e o tutorial. |
+| story | A abre a campanha pelo menu. O teste passa pelas seis introduções e duas cenas da arena final, verifica os créditos e confirma a volta ao menu sem uma segunda campanha. |
+| credits | O epílogo dispara as 59 falas e as 18 páginas em ordem. O teste confere pixels de texto em ambos os olhos e procura o menu inicial em pausa depois da última página. |
+
+Somente o laboratório pode usar as rotinas de progressão acelerada. Elas adiantam os filmes, preservam o relógio da física nas cenas sensíveis e acionam as saídas da campanha ou do grupo retrô. No confronto, o teste rápido começa com o primeiro gatilho da arena já consumido. O cenário `story` executa as duas cenas da luta com o relógio original. Disparar só a última na abertura completa deixava ataques ativos e podia interromper a cena. Com o headset, as cenas continuam dependendo dos gatilhos do jogo. O teste das transições não valida cada puzzle, a sequência de ataques do chefe nem todas as condições de vitória.
+
+### Vídeos locais
+
+O comando `python tests/record.py --menu --size 1280` verifica e grava o menu e os 15 destinos. Os primeiros painéis aparecem em velocidade reduzida para dar tempo de ler. A gravação usa um olho e fica em `evidence`. Nenhuma imagem vai para o repositório.
 
 O comando `python tests/record.py` grava uma amostra local em MP4 a partir do olho esquerdo, sem áudio, usando FFmpeg e ffprobe no PATH. Requer a build de testes e espaço temporário para cerca de 5 GB em 1440 pixels. O vídeo é uma captura do jogo em execução com poses programadas. Na pirâmide, os três primeiros quadros ficam fora da gravação enquanto o céu carrega. A reprodução em uma tela plana não testa a percepção de profundidade no headset.
 
@@ -46,9 +70,10 @@ Se o iniciador for encerrado à força durante esse intervalo, a próxima execu�
 ## No Quest 3
 
 1. Conecte o headset ao PC pelo Virtual Desktop e execute `Testar-Quest.cmd`. Leia o nome do runtime na janela. A régua tem 1 m virtual e os olhos começam a 1,60 m do piso virtual. A sala usa a posição inicial como referência, sem medir a altura física da pessoa. Aponte para os alvos, teste os dois gatilhos e o botão B e observe se a régua fica parada ao inclinar a cabeça. A confirmação de comando e a vibração são verificações distintas. Saia com Y por 1,6 segundo ou Esc no teclado.
-2. Abra `Jogar-VR.cmd` com a Steam aberta. Olhando para a frente, pressione X. Incline a cabeça devagar para os lados. O chão deve permanecer estável e as ferramentas devem acompanhar os controles.
+2. Abra `Jogar-VR.cmd` com a Steam aberta. Olhe para a frente e pressione X. Incline a cabeça devagar, veja se o painel permanece no lugar e teste a mira com cada mão. Selecione **Fases** e **Penhasco**. O chão deve permanecer estável e as ferramentas devem acompanhar os controles.
 3. Aponte o laser para a pedra clara à direita. Segure o gatilho, mova a mão lateralmente e solte. Confira se a posição do corte coincide com a linha nas duas vistas.
 4. Use o gancho na metade superior e recue a mão. Faça um teste com B para prender o foguete e outro toque prolongado para ativá-lo. Verifique também o retorno háptico.
-5. Experimente o giro pelo analógico, a caminhada e o retorno ao checkpoint. Confira o áudio ao virar a cabeça. Use Y por 1,6 segundo para sair.
+5. Experimente o giro pelo analógico, a caminhada e o retorno ao checkpoint. Confira o áudio ao virar a cabeça. Toque em Y, ajuste o giro e abra outra fase. Na entrada do Interior, a visão deve ficar voltada para o salão.
+6. No menu inicial, abra **Nova campanha**. Veja se o telão permanece no lugar, se X o reposiciona e se A avança as falas sinalizadas. Confira a volta ao controle em primeira pessoa e a aquisição das ferramentas. Use Y por 1,6 segundo para sair.
 
 Ainda precisam de validação física a escala percebida, o conforto, a ergonomia, a latência, a qualidade do áudio e o desempenho sustentado no Quest. Em caso de falha, o arquivo mais útil é `local/runtime/TinyVR.log`. Os registros gerais da Steam e do jogo podem conter dados pessoais e ficam locais.

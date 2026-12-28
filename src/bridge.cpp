@@ -24,11 +24,11 @@ struct Game {
     Shortcuts shortcuts{};
     bool began=false,latched=false,resetPressed=false;
     float farPlane=1100;
-    int captured=0, rendered=0,notice=-1,scheduled=0;
+    int captured=0, rendered=0,notice=-1,scheduled=0,credit=0;
     bool pendingCenter=false, quitting=false, failed=false;
     bool cinema=false,firstPlay=true,block=false,departing=false,homeNext=false;
     uint64_t now=0;
-    Edge advance;
+    Edge advance,centerScreen;
     bool advancePressed=false;
     Game() {
         panel.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
@@ -40,13 +40,13 @@ struct Game {
     }
     void enter(int stage,int mask) {
         board.clear();
-        advance={};advancePressed=false;
+        advance=centerScreen={};advancePressed=false;
         rig=Rig{};rig.origin.scale=panel.scale;rig.origin.eyeHeight=panel.height;
         rig.available=mask;
         panel.enter(stage,homeNext);panel.entries.clear();
         homeNext=false;firstPlay=true;cinema=false;departing=false;
         block=true;resetPressed=latched=false;shortcuts={};
-        notice=-1;scheduled=0;
+        notice=-1;scheduled=0;credit=0;
         note("stage index=%d frame=%d tools=%d title=%d story=%d",stage,xr.frameNo,mask,panel.open(),panel.story);
     }
     int frame(Vec base,Vec gameDirection,bool movie) {
@@ -58,7 +58,7 @@ struct Game {
         resetPressed=false;
         listener.sync(rig);
         if(!xr.begin(tracking)) {
-            rig.disarm();shortcuts={};panel.lost();block=true;advance={};advancePressed=false;
+            rig.disarm();shortcuts={};panel.lost();block=true;advance=centerScreen={};advancePressed=false;
             return xr.exiting?-1:0;
         }
         now=GetTickCount64();
@@ -66,9 +66,15 @@ struct Game {
         const bool wasOpen=panel.open(),wasFilm=cinema;
         const auto wasPage=panel.page;
         cinema=movie || panel.entry(panel.active).group==3;
-        if(cinema && (!wasFilm || pendingCenter))board.anchorScreen(tracking);
+        const auto& left=tracking.hands[0];
+        bool recenterFilm=centerScreen.press(cinema && !wasOpen && tracking.focused && left.tracked,
+                                              left.primary,!left.primary);
+        if(cinema && (!wasFilm || pendingCenter || recenterFilm))board.anchorScreen(tracking);
+        if(recenterFilm)note("cinema centered frame=%d",xr.frameNo);
         if(cinema!=wasFilm)note("cinema=%d frame=%d",cinema,xr.frameNo);
+        if(pendingCenter)board.speech.anchored=false;
         panel.update(tracking,now,pendingCenter);
+        board.speech.frame(now,tracking.focused && !panel.open(),cinema);
         if(scheduled){panel.target=scheduled;scheduled=0;}
         if(panel.target) {
             if(panel.target<0){homeNext=true;panel.target=panel.first(1)+1;panel.story=false;}
@@ -79,6 +85,14 @@ struct Game {
         if(wasPage!=panel.page || panel.changed || panel.buzz>=0 || (panel.open() && xr.frameNo==1))
             note("menu page=%d choice=%d frame=%d hand=%d snap=%.0f scale=%.2f height=%.2f story=%d",
                  int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.snap,panel.scale,panel.height,panel.story);
+        if(panel.changed) {
+            const auto change=panel.setting;
+            const bool reset=change==Choice::Defaults;
+            if(reset || change==Choice::Turn)note("preference turn=%.0f",panel.snap);
+            if(reset || change==Choice::Scale)note("preference scale=%.2f",panel.scale);
+            if(reset || change==Choice::Height)note("preference height=%.2f",panel.height);
+            if(reset || change==Choice::Story)note("preference story=%d",panel.story);
+        }
         if(panel.buzz>=0)xr.vibrate(panel.buzz,.26f,.026f);
         block=panel.open() || wasOpen || cinema || wasFilm || panel.target || !tracking.focused;
         const auto& right=tracking.hands[1];
@@ -88,6 +102,7 @@ struct Game {
         if(firstPlay && !cinema && !panel.open() && !panel.target) {
             firstPlay=false;rig.origin.ready=false;
             const auto& e=panel.entry(panel.active);
+            if(e.group!=3)panel.last=panel.active;
             if(e.group==2 || panel.active==panel.first(1))notice=0;
             note("playing=%s index=%d frame=%d",e.key.c_str(),panel.active,xr.frameNo);
         }
@@ -135,6 +150,22 @@ template<class F> int call(lua_State* L,F&& f) {
         return 1;
     }
 }
+std::wstring wide(lua_State* L,int n) {
+    const char* text=lua_tostring(L,n);
+    if(!text)throw std::runtime_error("Texto de fase ausente");
+    int len=int(std::strlen(text));
+    UINT page=CP_UTF8;
+    int count=MultiByteToWideChar(page,MB_ERR_INVALID_CHARS,text,len,nullptr,0);
+    if(!count) {
+        // Some of the retail scripts predate UTF-8.
+        page=1252;
+        count=MultiByteToWideChar(page,0,text,len,nullptr,0);
+    }
+    if(count<1 || count>1024)throw std::runtime_error("Texto de fase invalido");
+    std::wstring result(count,L'\0');
+    MultiByteToWideChar(page,0,text,len,result.data(),count);
+    return result;
+}
 SHORT axis(float x){return SHORT(std::lround(std::clamp(x,-1.f,1.f)*32767.f));}
 }
 
@@ -174,19 +205,29 @@ extern "C" int tb_start(lua_State* L) {
 }
 extern "C" int tb_entry(lua_State* L) {
     return call(L,[&](Game& g){
-        auto wide=[&](int n){
-            const char* text=lua_tostring(L,n);
-            if(!text)throw std::runtime_error("Texto de fase ausente");
-            int len=int(std::strlen(text));
-            int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,len,nullptr,0);
-            if(count<1 || count>160)throw std::runtime_error("Texto de fase invalido");
-            std::wstring result(count,L'\0');
-            MultiByteToWideChar(CP_UTF8,0,text,len,result.data(),count);
-            return result;
-        };
         const char* key=lua_tostring(L,1);
         if(!key)throw std::logic_error("Fase sem identificador");
-        g.panel.entries.push_back({key,wide(2),wide(3),wide(4),int(num(L,5)),int(num(L,6))});
+        g.panel.entries.push_back({key,wide(L,2),wide(L,3),wide(L,4),int(num(L,5)),int(num(L,6))});
+        return 0;
+    });
+}
+extern "C" int tb_credit(lua_State* L) {
+    return call(L,[&](Game& g){
+        if(lua_gettop(L)>0){
+            int index=int(num(L,1));
+            if(index<0 || index>18)throw std::logic_error("Pagina de creditos invalida");
+            g.credit=index;
+            return 0;
+        }
+        lua_pushnumber(L,g.credit);return 1;
+    });
+}
+extern "C" int tb_talk(lua_State* L) {
+    return call(L,[&](Game& g){
+        bool manual=num(L,4)>0;
+        auto duration=uint64_t(1000*std::clamp(num(L,3),1.,12.));
+        g.board.speech.say(wide(L,1),wide(L,2),duration,manual);
+        note("speech frame=%d manual=%d chars=%d",g.xr.frameNo,manual,int(g.board.speech.words.size()));
         return 0;
     });
 }

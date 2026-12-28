@@ -15,9 +15,10 @@ import winreg
 from build import ROOT, LOCAL, BUILD, BIN, build, sha
 from isolate import VR_SHA
 import campaign
+import preferences
 from prepare import RUNTIME, APP, LEVELS, copy, prepare, private_path, reservation, write
 
-SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film', 'stages', 'ending')
+SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film', 'stages', 'ending', 'credits', 'lesson')
 
 
 def steam_profiles():
@@ -78,6 +79,9 @@ def lab_environment(args, out, env):
                TINYVR_DIAGNOSTICS="1", TINYVR_SCENE=args.scene, TINYVR_FRAMES=str(args.frames),
                TINYVR_TEST_SIZE=str(args.size), TINYVR_SHOTS=args.shots,
                TINYVR_RECORD_STEP=str(args.record_step))
+    if args.lab and args.scene in ("ending", "credits"):
+        retro = args.scene == "ending" and args.level in campaign.RETRO
+        env["TINYVR_TIMELINE_TEST"] = "retro" if retro else args.scene
     if args.validation:
         env.update(XR_API_LAYER_PATH=str(BIN / "api_layers"),
                    XR_ENABLE_API_LAYERS="XR_APILAYER_LUNARG_core_validation")
@@ -156,8 +160,12 @@ def play(args, lab, env):
 def run(args):
     lab = args.lab or args.preview
     env = dict(os.environ)
-    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU", "TINYVR_STORY"):
+    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU", "TINYVR_STORY",
+              "TINYVR_TIMELINE_TEST", "TINYVR_LAST", "TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN"):
         env.pop(k, None)
+    settings_path = LOCAL / "preferences.json"
+    if not lab and not args.check:
+        saved = preferences.load(settings_path, env, args.menu)
     if args.level in campaign.RETRO:
         env["TINYVR_RETRO"] = args.level
     if args.menu:
@@ -252,6 +260,11 @@ def run(args):
                 result = result or 22
         elif not lines or f"end frames={args.frames} stereo={expected} errors=0 " not in lines[-1]:
             result = result or 22
+    if not lab and not result:
+        try:
+            preferences.save(settings_path, saved, status)
+        except OSError as exc:
+            print("Falha ao gravar as preferências de VR.", exc)
     if result:
         print("Falha ao executar o mod.", hex(result & 0xffffffff))
         print(status[-1700:])
@@ -281,6 +294,8 @@ def parse():
     parser.add_argument("--shots", default="1,42,111,180,307,393")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()
+    if args.scene in ("ending", "credits") and not args.lab:
+        parser.error('Os testes de progressão acelerada exigem --lab.')
     if args.size is None:
         args.size = 768 if args.lab or args.preview else 2048
     if not 256 <= args.size <= 3072 or not 3 <= args.frames <= 20000:

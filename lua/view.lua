@@ -12,7 +12,7 @@ local function callback(file, target)
   return hook
 end
 
-return function(level, eye, note)
+return function(level, eye, note, credit)
   local multi = level.levelRenderPass.multiPassRenderer
   local render, film, screen = Renderer(),Renderer(),Renderer()
   local original = Renderer() -- keep all references owned until deinit
@@ -67,6 +67,18 @@ return function(level, eye, note)
   -- A scripted camera moves only inside this one cinema image. Include
   -- dialogue, titles and credits, then put that image on the same physical
   -- screen for both eyes. Never execute a scripted scene twice per tick.
+  -- The stock credits are composited after the level. Reference their
+  -- textures through the game's provider before taking the movie frame.
+  local page,quad=0
+  if level.name=="07outro" then
+    quad=QuadRenderPass()
+    quad.clearFlags=0
+    quad.renderTarget=final
+    quad.material.alphaBlendState=graphics.createAlphaBlendState(
+      AlphaBlendState.BLEND_SRC_ALPHA, AlphaBlendState.BLEND_INV_SRC_ALPHA)
+    quad.enabled=false
+    film.passes:add(quad)
+  end
   film.passes:add(callback("tinyvr_film.lua",final))
   screen.passes:add(callback("tinyvr_capture.lua",final))
   multi.passes:clear()
@@ -78,6 +90,19 @@ return function(level, eye, note)
       for _,pass in ipairs(cameras) do pass.camera=use end
       pre.nearPlane=use.nearPlane
       lastMode=movie
+    end
+    if quad then
+      local index=credit()
+      if index~=page then
+        page=index
+        quad.enabled=page>0
+        if page>0 then
+          local key=string.format("textures.credits.page%02d",page)
+          local texture=ResourceManager.instance():getResource(key)
+          note("credits "..page.." "..texture.width.."x"..texture.height)
+          quad.material:getOrCreateTextureState():setTexture(0,texture)
+        end
+      end
     end
     if movie then film:render(level.camera) end
     for i=0,1 do

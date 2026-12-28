@@ -1,12 +1,15 @@
 #pragma once
 #include "common.hpp"
 #include "panel.hpp"
+#include "caption.hpp"
 
 namespace vr {
 // The UI, screen and hint have fixed poses in OpenXR tracking space.
 // Textures belong to the game's graphics context and survive stage swaps.
 class Board {
-    GLuint menu=0,movie=0,hint=0;
+    GLuint menu=0,movie=0,hint=0,subtitle=0;
+    Pose subtitlePose{};
+    float captionRatio=0;
     int movieW=0,movieH=0,priorRow=-1,priorLevel=-1,priorMask=-1;
     Page priorPage=Page::Game;
     Pose screen{},caption{};
@@ -15,12 +18,14 @@ class Board {
     bool loading=false;
     void paintMenu(const Panel& panel);
     void paintHint(const Entry& entry,int mask);
+    void paintCaption();
 public:
+    Caption speech;
     void anchorScreen(const Tracking& t){screen=horizon(t,2.7f,.07f);}
     void showHint(const Tracking& t,int type,uint64_t until) {
         message=type;hiddenAt=until;caption=horizon(t,2.f,.82f);
     }
-    void clear(){hiddenAt=0;priorPage=Page::Game;priorMask=-1;}
+    void clear(){speech={};hiddenAt=0;priorPage=Page::Game;priorMask=-1;}
     void captureFilm();
     void draw(const Panel& panel,const Tracking& t,int eye,bool cinema,int available,uint64_t now);
     void release();

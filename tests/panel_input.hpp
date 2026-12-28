@@ -54,10 +54,16 @@ struct MenuInput {
             y=y || pulse(204) || pulse(261);
             if(frame>215 && frame<255)tilt=.13f;
         } else if(scenario=="ending"){
-            a=frame%63>=0 && frame%63<4;
+            // Stop advancing before the credits end so the returning
+            // title menu cannot accidentally launch a second campaign.
+            a=frame<15000 && frame%63<4;
+        } else if(scenario=="lesson"){
+            if(frame>20 && frame<660 && frame%100>=10)walk=.90f;
         } else if(scenario=="film"){
             if(frame>=85 && frame<=220)lean=.15f*std::sin((frame-85)*vr::pi/135);
             y=pulse(238) || pulse(290);
+            if(frame>=325 && frame<=425)lean=.15f*std::sin((frame-325)*vr::pi/100);
+            x=pulse(375) || pulse(459);
         } else active=false;
     }
     vr::Pose handPose(int side,bool grip) const {

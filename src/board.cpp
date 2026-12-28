@@ -151,6 +151,7 @@ struct Copy {
 Copy description(const Panel& m,const Row& row) {
     if(row.target) {
         auto& e=m.entry(row.target);
+        if(row.choice==Choice::Replay)return {e.title,L"Recomece a fase",L"desde o início."};
         return {e.title,e.line1,e.line2};
     }
     switch(row.choice) {
@@ -323,6 +324,29 @@ void Board::paintHint(const Entry& e,int mask) {
     g.print(line,511,44,40,white,933,true);
     g.send(hint);
 }
+void Board::paintCaption(){
+    const auto lines=Caption::wrap(speech.words,51);
+    const int width=1216,height=68+50*int(lines.size());
+    Paper g(width,height);
+    const Hue accent=speech.speaker==L"radio"?sky:speech.speaker==L"big"?0xff815a:gold;
+    const wchar_t* name=speech.speaker==L"radio"?L"RÁDIO":speech.speaker==L"big"?L"BIG":
+                        speech.speaker==L"robot"?L"ROBÔ":L"TINY";
+    g.block(0,0,width,height,shadow);
+    g.block(0,0,12,height,accent);
+    g.print(name,41,29,32,accent,215,false,true);
+    if(speech.prompt()){
+        g.dot(969,30,21,gold);g.print(L"A",969,29,28,ink,31,true,true);
+        g.print(L"Continuar",1009,29,32,white,180);
+    }
+    int y=77;
+    for(const auto& line:lines) {
+        g.print(line,42,y,43,white,width-72);
+        y+=50;
+    }
+    g.send(subtitle);
+    captionRatio=float(height)/width;
+    speech.dirty=false;
+}
 void Board::captureFilm(){
     GLint viewport[4];glGetIntegerv(GL_VIEWPORT,viewport);
     auto [x,y,w,h]=viewport;
@@ -337,7 +361,7 @@ void Board::captureFilm(){
     glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,w,h);
 }
 void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int available,uint64_t now) {
-    if(!cinema && !m.open() && !m.target && now>=hiddenAt)return;
+    if(!cinema && !m.open() && !m.target && !speech.active && now>=hiddenAt)return;
     constexpr Hue full=0xffffff;
     auto view=t.eyes[eye].pose;
     RenderState state(Projection::from(t.eyes[eye].fov).tangent,50);
@@ -352,13 +376,26 @@ void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int availa
     if(m.open() || m.target) {
         shade(.46f,shadow);
         if(priorPage!=m.page || priorRow!=m.selected || priorLevel!=m.active ||
-           loading!=bool(m.target) || m.changed || !menu){
+           loading!=bool(m.target) || (m.changed && !eye) || !menu){
             loading=m.target!=0;
             paintMenu(m);
             priorPage=m.page;priorRow=m.selected;priorLevel=m.active;
         }
         quad(view,m.plane,2.4f,1.6f,0,menu,full,1);
         if(!loading)for(int i=0;i<2;i++)ray(m,t,i,view);
+    } else if(speech.active) {
+        if(speech.dirty || !subtitle)paintCaption();
+        float width=cinema?3.72f:2.48f;
+        float height=width*captionRatio;
+        if(cinema){
+            subtitlePose=screen;
+            subtitlePose.p=screen.p-Y*(1.065f+height*.5f);
+        } else if(!speech.anchored) {
+            subtitlePose=horizon(t,2.2f,.54f+height*.5f);
+            speech.anchored=true;
+        }
+        float alpha=speech.prompt()?1.f:std::min(1.f,float(speech.remaining)/250);
+        quad(view,subtitlePose,width,height,0,subtitle,full,alpha);
     } else if(!cinema && now<hiddenAt){
         if(priorMask!=available || priorMessage!=message || !hint){
             paintHint(m.entry(m.active),available);
@@ -370,9 +407,9 @@ void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int availa
 }
 void Board::release(){
     if(wglGetCurrentContext()){
-        GLuint ids[]={menu,movie,hint};
-        glDeleteTextures(3,ids);
+        GLuint ids[]={menu,movie,hint,subtitle};
+        glDeleteTextures(4,ids);
     }
-    menu=movie=hint=0;
+    menu=movie=hint=subtitle=0;
 }
 }

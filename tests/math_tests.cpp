@@ -36,6 +36,31 @@ struct Trial {
     Vec center() const {return (rig.eyes[0].p+rig.eyes[1].p)*.5f;}
 };
 
+static void equipmentTests() {
+    // The campaign and retro maps unlock the same tools in this order.
+    for(int mask : {0, 2, 3, 7}) {
+        Trial c;
+        auto& r=c.rig;
+        auto& left=c.t.hands[0];
+        auto& right=c.t.hands[1];
+        r.available=mask;
+        c.step();
+        check(r.equipped(0)==bool(mask&2),"left tool visibility");
+        check(r.equipped(1)==bool(mask&5),"right tool visibility");
+        left.trigger=1;c.step();
+        check(r.pad.tool==((mask&2)?Tool::Rope:Tool::None),"grapple unlock");
+        left.trigger=0;c.step();
+        right.trigger=1;c.step();
+        check(r.pad.tool==((mask&1)?Tool::Laser:Tool::None),"laser unlock");
+        right.trigger=0;c.step();
+        right.secondary=true;c.step();
+        check(r.pad.tool==((mask&4)?Tool::Rocket:Tool::None),"rocket unlock");
+        right.secondary=false;c.step();
+        right.squeeze=1;right.trigger=1;c.step();
+        check(r.pad.rocketMode==bool(mask&4),"grip cannot unlock the rocket");
+    }
+}
+
 static void recenterTests() {
     for(float scale:{.35f,.64f,1.4f}) {
         Trial c(scale);
@@ -135,7 +160,7 @@ static void verticalTests(){
 }
 
 int main() {
-    composedPoses();recenterTests();recoveryTests();verticalTests();
+    composedPoses();equipmentTests();recenterTests();recoveryTests();verticalTests();
     if(errors)return 1;
     Tracking t{};
     t.focused=t.valid=true;
@@ -183,5 +208,5 @@ int main() {
         assert(p.crop.x0>=0 && p.crop.y0>=0 && p.crop.x1<=1 && p.crop.y1<=1);
     }
     std::puts("PASS stereo, six axes, scaling, controller aim, gestures, tracking loss, snap turn and asymmetric FOV");
-    std::puts("PASS recenter, space changes, input rearming, vertical movement and laser axes");
+    std::puts("PASS equipment, recenter, space changes, input rearming, vertical movement and laser axes");
 }

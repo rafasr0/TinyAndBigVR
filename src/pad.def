@@ -7,6 +7,8 @@ EXPORTS
     tb_route
     tb_leave
     tb_film
+    tb_credit
+    tb_talk
     tb_pick
     tb_story
     tb_begin

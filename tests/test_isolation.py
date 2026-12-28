@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import _winapi
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -44,6 +46,7 @@ class Isolation(unittest.TestCase):
         self.game = self.launch.return_value.__enter__.return_value
         self.game.wait.side_effect = self.finish
         self.log = "[persistence] Steam Cloud disabled"
+        self.status = "stereo=1 failed=0"
         self.validation = "VUID-CoreValidation-Initialize\nVUID-CoreValidation-Destroy\n"
 
     def compile(self, lab):
@@ -54,7 +57,7 @@ class Isolation(unittest.TestCase):
 
     def finish(self, **kwargs):
         run.write("logfile.txt", self.log)
-        run.write("TinyVR.log", "stereo=1 failed=0")
+        run.write("TinyVR.log", self.status)
         opts = self.launch.call_args.kwargs
         opts["stdout"].write(self.validation.encode())
         if opts["env"].get("TINYVR_LAB"):
@@ -65,6 +68,65 @@ class Isolation(unittest.TestCase):
     def play(self, *flags):
         with patch.object(sys, "argv", ["run.py", "--scene", "still", "--frames", "28", *flags]):
             return run.run(run.parse())
+
+    def test_menu_persists_only_real_sessions(self):
+        prefs = run.LOCAL / "preferences.json"
+        self.status += ("\nplaying=02bridge index=3 frame=14\npreference scale=0.75"
+                        "\npreference height=0.40\npreference turn=45\npreference story=1\n")
+        self.assertEqual(self.play("--menu"), 0)
+        saved = prefs.read_bytes()
+        self.assertEqual(json.loads(saved), {"last":"02bridge", "scale":.75, "height":.40, "turn":45, "story":1})
+        self.status = "stereo=1 failed=0\nplaying=06endfight index=6 frame=82\npreference scale=0.55\n"
+        with patch.dict(os.environ, TINYVR_LAST="8", TINYVR_SCALE="1", TINYVR_TIMELINE_TEST="ending"):
+            for mode in ("--lab", "--preview"):
+                self.assertEqual(self.play(mode, "--menu"), 0)
+                env = self.launch.call_args.kwargs["env"]
+                for key in ("TINYVR_LAST", "TINYVR_SCALE", "TINYVR_TURN", "TINYVR_STORY", "TINYVR_TIMELINE_TEST"):
+                    self.assertNotIn(key, env)
+        self.assertEqual(saved, prefs.read_bytes())
+        self.status = "stereo=1 failed=0"
+        self.assertEqual(self.play("--menu", "--height", "0.28"), 0)
+        env = self.launch.call_args.kwargs["env"]
+        self.assertEqual([env.get("TINYVR_" + k) for k in ("LAST","TURN","SCALE","HEIGHT","STORY")],
+                         ["3","45","0.75","0.28","1"])
+        self.assertEqual(self.play("--level", "01bcliff"), 0)
+        self.assertNotIn("TINYVR_STORY", self.launch.call_args.kwargs["env"])
+        self.assertEqual(saved, prefs.read_bytes())
+
+    def test_invalid_preferences_and_failed_run(self):
+        prefs = run.LOCAL / "preferences.json"
+        for data in (b'{', b'[]', b'{"last":"07outro","scale":1e8,"height":null,"story":true,"turn":"3"}'):
+            prefs.write_bytes(data)
+            self.status = "stereo=1 failed=1\nplaying=02bridge index=3 frame=14\npreference height=0.4\n"
+            self.assertNotEqual(self.play("--menu"), 0)
+            self.assertEqual(prefs.read_bytes(), data)
+            env = self.launch.call_args.kwargs["env"]
+            for key in ("TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN", "TINYVR_STORY", "TINYVR_LAST"):
+                self.assertNotIn(key, env)
+
+    def test_forced_endings_only_available_in_lab(self):
+        with redirect_stderr(StringIO()):
+            for scene in ("ending", "credits"):
+                for flags in ((), ("--preview",)):
+                    with self.assertRaises(SystemExit):
+                        self.play(*flags, "--scene", scene)
+        self.launch.assert_not_called()
+        self.assertEqual(self.play("--lab", "--scene", "ending", "--level", "retro02"), 0)
+        self.assertEqual(self.launch.call_args.kwargs["env"]["TINYVR_TIMELINE_TEST"], "retro")
+        with patch.dict(os.environ, TINYVR_TIMELINE_TEST="ending", TINYVR_DIAGNOSTICS="1"):
+            self.assertEqual(self.play("--menu"), 0)
+            env = self.launch.call_args.kwargs["env"]
+            self.assertNotIn("TINYVR_TIMELINE_TEST", env)
+            self.assertNotIn("TINYVR_DIAGNOSTICS", env)
+
+    def test_shared_preferences_file_is_not_touched(self):
+        external = self.root / "unchanged.json"
+        external.write_text("{}", encoding="utf8")
+        (run.LOCAL / "preferences.json").hardlink_to(external)
+        with self.assertRaises(RuntimeError):
+            self.play("--menu")
+        self.launch.assert_not_called()
+        self.assertEqual(external.read_bytes(), b"{}")
 
     def test_exclusive_lock(self):
         with run.reservation(), self.assertRaises(RuntimeError):

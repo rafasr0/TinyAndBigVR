@@ -1,4 +1,5 @@
 #include "panel.hpp"
+#include "caption.hpp"
 #include <cassert>
 #include <iostream>
 using namespace vr;
@@ -62,5 +63,44 @@ int main() {
     assert(menu.open());
     click(l.secondary);
     assert(!menu.open());
+    menu.last=3;menu.enter(2,true);run();
+    assert(menu.rows.size()==8 && menu.rows.front().choice==Choice::Replay);
+    click(r.primary);
+    assert(menu.target==3);
+    menu.last=15;menu.enter(2,true);run();
+    assert(menu.rows.size()==7 && menu.rows.front().choice==Choice::New);
+    menu.show(Page::Settings);run();
+    click(r.primary);
+    assert(menu.snap==45 && menu.setting==Choice::Turn);
+    flick(-1);click(r.primary);
+    assert(menu.scale==.75f && menu.setting==Choice::Scale);
+    flick(-1);click(r.primary);
+    assert(menu.height==.4f && menu.setting==Choice::Height);
+    flick(-1);flick(-1);click(r.primary);
+    assert(menu.scale==.64f && menu.snap==30 && menu.height==.35f && !menu.story);
+    assert(menu.setting==Choice::Defaults);
+    Caption cue;
+    cue.say(L"radio",L"Time stops during the menu.",2500,false);
+    cue.frame(100,true,true);
+    cue.frame(1100,true,true);
+    cue.frame(1200,false,true);
+    cue.frame(9000,false,true);
+    cue.frame(9240,true,true);
+    assert(cue.active && cue.remaining==1500);
+    cue.frame(10741,true,true);
+    assert(!cue.active);
+    cue.say(L"tiny",L"Manual",3000,true);
+    cue.frame(14000,true,true);cue.frame(24000,true,true);
+    assert(cue.active && cue.prompt());
+    cue.frame(24001,true,false);
+    assert(!cue.active);
+    cue.say(L"radio",L"Ambient",3000,true);
+    cue.frame(24003,true,false);
+    assert(!cue.prompt());
+    cue.frame(27500,true,false);
+    assert(!cue.active);
+    auto lines=Caption::wrap(L"One two three four five six",8);
+    assert(lines.size()==4 && lines.front()==L"One two" && lines.back()==L"five six");
+    assert(Caption::wrap(L"12345678901 next",6).size()==2);
     std::cout<<"Panel input OK\n";
 }

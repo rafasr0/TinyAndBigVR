@@ -61,6 +61,7 @@ struct Panel {
     std::vector<Entry> entries;
     std::vector<Row> rows;
     Page page=Page::Game,parent=Page::Home;
+    Choice setting=Choice::Defaults;
     int active=0,target=0,selected=0,hand=1,last=0;
     bool story=false,quit=false,checkpoint=false,hasGame=false;
     bool pendingAnchor=true,changed=false,radio=false,nextSong=false;
@@ -121,7 +122,7 @@ struct Panel {
         case Page::Game:return;
         case Page::Home:
             if(hasGame)add(L"Voltar ao jogo",Choice::Resume);
-            else if(valid(last))add(L"Repetir última fase",Choice::Replay,last);
+            else if(valid(last) && entry(last).group!=3)add(L"Repetir última fase",Choice::Replay,last);
             add(L"Nova campanha",Choice::New,first(3));
             add(L"Fases",Choice::Campaign);
             add(L"Desafios retrô",Choice::Retro);
@@ -192,7 +193,7 @@ struct Panel {
         case Choice::Radio:radio=true;show(Page::Game);return;
         case Choice::NextSong:nextSong=true;show(Page::Game);return;
         }
-        changed=true;rows.clear();
+        setting=row.choice;changed=true;rows.clear();
     }
     Cursor cast(Pose ray) const {
         Vec n=plane.q.forward(),d=ray.q.forward();

@@ -17,32 +17,42 @@ CLIPS = [
 ]
 
 
-def record(size):
+def record(size, menu=False):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not shutil.which("ffprobe"):
         raise RuntimeError("Esta gravação requer FFmpeg e ffprobe.")
     dest = ROOT / "evidence"
     dest.mkdir(exist_ok=True)
-    movie = dest / ("TinyAndBigVR-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".mp4")
+    prefix = "Menu-VR-" if menu else "TinyAndBigVR-"
+    movie = dest / (prefix + datetime.now().strftime("%Y%m%d-%H%M%S") + ".mp4")
     pictures, temporary = [], []
-    for level, scene, frames, shots in CLIPS:
+    clips = CLIPS
+    if menu:
+        from verify_campaign import CASES, verify
+        clips = [(None if name == "menu" else "01bcliff", name, CASES[name].frames, CASES[name].shots)
+                 for name in ("menu", "stages")]
+    for level, scene, frames, shots in clips:
         # The pyramid skybox is populated after its first render pass.
         # Retain frame 1 in the diagnostics, start the video on frame 4.
         warmup = 3 if level == "04pyramid" else 0
         before = set(dest.glob("*-" + scene))
-        args = [sys.executable, str(ROOT / 'scripts/run.py'), "--lab", "--validation",
-                "--level", level, "--scene", scene, "--frames", str(frames + warmup), "--size", str(size),
-                "--record-step", "3", "--shots", ",".join(map(str, shots)), "--timeout", "150"]
+        start = ["--level", level] if level else ["--menu"]
+        args = [sys.executable, "-B", str(ROOT / 'scripts/run.py'), "--lab", "--validation",
+                *start, "--scene", scene, "--frames", str(frames + warmup), "--size", str(size),
+                "--record-step", "3", "--shots", ",".join(map(str, shots)), "--timeout", "230"]
         subprocess.run(args, cwd=ROOT, check=True)
         created = set(dest.glob("*-" + scene)) - before
         if len(created) != 1:
             raise RuntimeError("Pasta de gravação ambígua.")
         folder = created.pop()
+        if menu:
+            verify(folder, scene)
         for i in range(1 + warmup, frames + warmup + 1, 3):
             path = folder / f"eye-{i:04d}-L.bmp"
             if path.resolve() != path or path.stat().st_size < 54 + size * size * 3:
                 raise RuntimeError(f"Imagem ausente ou inesperada em {path}")
-            pictures.append(path)
+            # Hold each menu image for three samples so labels are legible.
+            pictures.extend([path] * (3 if scene == "menu" else 1))
             if i not in shots:
                 temporary.append((path, path.stat()))
     print("Codificando", len(pictures), "quadros em", movie, flush=True)
@@ -73,5 +83,6 @@ def record(size):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--size", type=int, default=1440, choices=[960, 1152, 1280, 1440, 1536, 2048])
+    parser.add_argument("--menu", action="store_true", help="painel, fases e cenas com validação")
     options = parser.parse_args()
-    record(options.size)
+    record(options.size, options.menu)

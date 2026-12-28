@@ -118,9 +118,9 @@ def prepare():
         write(p, '205910')
     for dest, data in campaign.files(src):
         write(dest, data)
-    for name in ('level.lua', 'view.lua', 'pointers.lua'):
+    for name in ('level.lua', 'view.lua', 'pointers.lua', 'say.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'tinyvr' / name)
-    for name in ('tools.lua', 'capture.lua', 'film.lua', 'route.lua'):
+    for name in ('tools.lua', 'capture.lua', 'film.lua', 'route.lua', 'credit.lua', 'talk.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'assets/scripts' / ('tinyvr_' + name))
     for name in ('TinyVRPad.dll', 'openxr_loader.dll'):
         copy(BUILD / name, RUNTIME / 'bin64' / name)

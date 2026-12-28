@@ -123,7 +123,7 @@ int run(bool lab) {
             if(!xr.exiting)++skips;
             continue;
         }
-        rig.update(input,{0,1.6f,0},FWD,xr.recenter,30);
+        rig.update(input,{0,1.6f,0},FWD,xr.recenter);
         xr.recenter=false;
         const auto event=keys.update(input,rig.pad.tool==Tool::None,GetTickCount64());
         if(input.focused)++focused;

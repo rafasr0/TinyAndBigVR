@@ -23,6 +23,7 @@ local function reel(stone,contact,hand,pull)
 end
 
 return function(level,native,note)
+  local teleport=dofile("tinyvr/teleport.lua")(level,native,note)
   local actor,world
   local pointer,hit=native("pointer"),native("hit")
   local guide,sample=native("guide"),native("sample")
@@ -156,6 +157,7 @@ return function(level,native,note)
   end
   return function(current)
     actor,world=current,level.worldModel
+    if teleport(actor) then return end
     if actor:stateIs(Tiny.STATE_CUT) then return alignLaser() end
     update(0)
     update(1)

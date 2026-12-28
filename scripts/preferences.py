@@ -15,6 +15,10 @@ CHOICES = {
     "scale": (.45, .55, .64, .75, .85, 1.),
     "height": (.20, .25, .30, .35, .40, .45, .50),
     "story": (0, 1),
+    "vignette": (0, 1, 2, 3),
+    "speed": (50, 75, 100),
+    "hand_relative": (0, 1),
+    "teleport": (0, 1),
 }
 PLAYABLE = campaign.CAMPAIGN + campaign.RETRO
 

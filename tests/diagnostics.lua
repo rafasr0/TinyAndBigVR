@@ -14,8 +14,47 @@ return function(note, stats)
   local steps,tripped,originalSpeed=0,false,nil
   local bag,arena=false,false
   local story=os.getenv("TINYVR_STORY")=="1"
+  local scene=os.getenv("TINYVR_SCENE") or ""
+  local motion=scene=="comfort" or scene=="comfort_pt" or scene=="teleport" or scene:match("^speed%d+$")
+  local firstTick
+  -- A dry run of the real geometry queries at each of the 13 spawns.
+  -- Sample a short step in 12 directions. Never confirm a warp here.
+  local scan,heading,landings
+  local function inspectSpawn(level,actor,at)
+    if at==100 then
+      landings=0
+      local function aim()
+        local x,z=math.sin(heading),math.cos(heading)
+        local h,v=math.cos(1.15),-math.sin(1.15)
+        local base=actor.characterController.position
+        local origin=base+Vector(.28*x+.157*z,.18,.28*z-.157*x)+Vector(h*x,v,h*z)*.1152
+        return origin.x,origin.y,origin.z,h*x,v,h*z
+      end
+      local function landing(...)
+        landings=landings+select(13,...)
+        return false
+      end
+      local callbacks={teleport=aim,landing=landing}
+      scan=dofile("tinyvr/teleport.lua")(level,function(k) return assert(callbacks[k]) end,note)
+    end
+    heading=(at-100)*math.pi/6
+    scan(actor)
+    if at==111 then
+      note("landing samples "..level.name.." valid="..landings)
+      scan=nil
+    end
+  end
   return function(level,actor)
-    local i,pairsDone=stats()
+    local i,pairsDone,clock,opacity,input=stats()
+    if scene=="stages" and i<=13*176 and i%176>=100 and i%176<=111 then
+      inspectSpawn(level,actor,i%176)
+    end
+    if motion then
+      firstTick=firstTick or clock
+      if i%10==0 then
+        note(string.format("motion frame=%d ms=%d shade=%.3f stick=%.3f",i,clock-firstTick,opacity,input))
+      end
+    end
     if level.name=="01tutorial" and os.getenv("TINYVR_SCENE")=="lesson" then
       local present=level.worldModel:getEntityByName("rucksack")~=nil
       if present~=bag then

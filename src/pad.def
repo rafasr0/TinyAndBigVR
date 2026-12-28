@@ -18,6 +18,8 @@ EXPORTS
     tb_finish
     tb_stop
     tb_aim
+    tb_teleport
+    tb_landing
     tb_pointer
     tb_hit
     tb_muzzle

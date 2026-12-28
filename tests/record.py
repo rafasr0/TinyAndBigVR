@@ -29,8 +29,12 @@ def record(size, menu=False):
     clips = CLIPS
     if menu:
         from verify_campaign import CASES, verify
-        clips = [("01bcliff" if name == "stages" else None, name, CASES[name].frames, CASES[name].shots)
-                 for name in ("language", "menu", "stages")]
+        clips = []
+        for name in ("teleport", "comfort", "language", "menu", "stages"):
+            case = CASES[name]
+            level = None if case.start == "--menu" else case.start.removeprefix("--level ")
+            clips.append((level, name, case.frames, case.shots))
+    repeats = {"language": 3, "menu": 3, "teleport": 2, "comfort": 2}
     for level, scene, frames, shots in clips:
         # The pyramid skybox is populated after its first render pass.
         # Retain frame 1 in the diagnostics, start the video on frame 4.
@@ -51,13 +55,15 @@ def record(size, menu=False):
             path = folder / f"eye-{i:04d}-L.bmp"
             if path.resolve() != path or path.stat().st_size < 54 + size * size * 3:
                 raise RuntimeError(f"Imagem ausente ou inesperada em {path}")
-            # Hold each menu image for three samples so labels are legible.
-            pictures.extend([path] * (3 if scene in ("language", "menu") else 1))
+            # Give the controls and menu labels time to be read.
+            pictures.extend([path] * repeats.get(scene, 1))
             if i not in shots:
                 temporary.append((path, path.stat()))
     print("Codificando", len(pictures), "quadros em", movie, flush=True)
     encode = [ffmpeg, "-v", "error", "-n", "-f", "image2pipe", "-framerate", "30",
-              "-vcodec", "bmp", "-i", "pipe:0", "-an", "-c:v", "libx264", "-threads", "8",
+              # The asymmetric projection case uses a taller render target.
+              "-vcodec", "bmp", "-i", "pipe:0", "-vf", f"crop={size}:{size}",
+              "-an", "-c:v", "libx264", "-threads", "8",
               "-preset", "fast", "-crf", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(movie)]
     with subprocess.Popen(encode, stdin=subprocess.PIPE) as proc:
         for path in pictures:

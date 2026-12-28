@@ -118,7 +118,7 @@ def prepare(*, pt_br=False):
         write(p, '205910')
     for dest, data in campaign.files(src):
         write(dest, data)
-    for name in ('level.lua', 'view.lua', 'pointers.lua', 'say.lua'):
+    for name in ('level.lua', 'view.lua', 'pointers.lua', 'teleport.lua', 'say.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'tinyvr' / name)
     for name in ('tools.lua', 'capture.lua', 'film.lua', 'route.lua', 'credit.lua', 'talk.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'assets/scripts' / ('tinyvr_' + name))

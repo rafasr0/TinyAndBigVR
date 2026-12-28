@@ -18,6 +18,7 @@ static void check(bool condition,const char* label) {
 
 struct Trial {
     Rig rig{};
+    Comfort settings{};
     Tracking t{};
     Vec base{12,-36,145};
     Trial(float scale=.64f) {
@@ -32,7 +33,7 @@ struct Trial {
         for(int i=0;i<2;++i)
             t.eyes[i].pose=head*Pose{X*(i?.032f:-.032f),{}};
     }
-    void step(Vec camera=Z,bool changed=false) {rig.update(t,base,camera,changed,30);}
+    void step(Vec camera=Z,bool changed=false) {rig.update(t,base,camera,changed,settings);}
     Vec center() const {return (rig.eyes[0].p+rig.eyes[1].p)*.5f;}
 };
 
@@ -159,8 +160,84 @@ static void verticalTests(){
     }
 }
 
+static void comfortTests() {
+    Trial c;
+    auto& l=c.t.hands[0];auto& r=c.t.hands[1];
+    auto& pad=c.rig.pad;
+    l.aim.q=Quat::axis(Y,-pi/2);
+    l.stickY=1;c.step();
+    check(std::abs(pad.moveY-1)<1e-5f,"default movement remains head-relative");
+    c.settings.handRelative=true;
+    for(int speed:{100,75,50}) {
+        c.settings.speed=speed;c.step();
+        check(std::abs(pad.moveX-speed*.01f)<1e-5f && std::abs(pad.moveY)<1e-5f,"left aim and speed");
+        l.stickX=1;c.step();
+        check(std::abs(std::hypot(pad.moveX,pad.moveY)-speed*.01f)<1e-5f,"diagonal cap");
+        l.stickX=0;
+    }
+    l.aim.q=Quat::axis(X,pi/2);c.step();
+    check(std::abs(pad.moveX-.5f)<.001f,"vertical hand holds heading");
+    l.tracked=false;c.step();l.tracked=true;c.step();
+    check(pad.moveX==0 && pad.moveY==0,"movement held on recovery");
+    l.stickY=0;c.step();l.stickY=1;c.step();
+    check(std::abs(pad.moveY-.5f)<.001f,"vertical fallback uses head after tracking loss");
+
+    c.settings.teleport=true;
+    auto& t=c.rig.teleport;
+    c.step();check(!t.aiming && pad.moveY==0,"no teleport with held input");
+    l.stickY=0;c.step();l.stickY=1;c.step();
+    check(t.aiming && !t.confirm && pad.moveX==0 && pad.moveY==0,"aim only");
+    l.stickY=0;c.step();check(!t.aiming && !t.confirm,"release cancels");
+    c.step();l.stickY=1;r.primary=true;c.step();
+    check(!pad.jump && !t.confirm,"stick and A together cannot skip the preview or cause a jump");
+    l.stickY=0;c.step();check(!pad.jump,"holding A after a missed preview must not jump");
+    r.primary=false;c.step();
+    l.stickY=1;c.step();r.primary=true;c.step();
+    check(t.confirm && !pad.jump && !t.land({},X,Y,Y,true),"must preview before landing");
+    c.step();check(!pad.jump && !t.aiming,"no leaked jump");
+    auto aim=[&] {
+        r.primary=false;l.stickY=0;c.step();l.stickY=1;c.step();
+        t.land({},X,Y,Y,true);
+    };
+    aim();r.primary=true;c.step();
+    check(!t.land({},Z,Y,Y,true),"reject changed destination");
+    aim();r.primary=true;c.step();
+    check(!t.land({},X,Y,X,true),"reject vertical target");
+    aim();c.t.focused=false;c.step();c.t.focused=true;c.step();
+    check(!t.aiming && !t.confirm,"pause cancels teleport");
+    aim();r.tracked=false;c.step();r.tracked=true;c.step();
+    check(!t.aiming && !t.confirm,"tracking loss cancels teleport");
+    aim();l.secondary=true;r.primary=true;c.step();
+    check(!t.aiming && !t.confirm && !pad.jump,"Y cancels teleport before A");
+    l.secondary=false;
+    aim();l.trigger=1;c.step();c.step();
+    check(!t.aiming && pad.tool==Tool::None,"cancel cannot fire hook");
+    l.trigger=0;aim();r.primary=true;c.step();
+    check(t.land({},X,Y,Y,true) && !t.aiming,"confirmed visible landing");
+    r.primary=false;l.stickY=0;c.step();r.primary=true;c.step();
+    check(pad.jump,"ordinary jump remains available");
+
+    for(int hz:{72,90,120}) {
+        MotionVignette v;
+        int64_t time=1000000000;
+        Vec p{};
+        auto tick=[&](bool enabled=true) {v.update(enabled,p,time+=1000000000/hz);};
+        for(int i=0;i<hz;++i)tick();
+        check(v.fade==0,"no vignette while stationary");
+        for(int i=0;i<hz/4;++i){p.x+=1.f/hz;tick();}
+        check(v.strength()==1,"fade in with locomotion");
+        for(int i=0;i<hz/2;++i)tick();
+        check(v.fade==0,"rest restores vision");
+        for(int i=0;i<hz/4;++i){p.y-=2.f/hz;tick();}
+        check(v.strength()==1,"vertical motion");
+        p.x+=10;tick();check(v.fade==0,"no carry after warp");
+        p.x+=.1f;tick();tick(false);
+        check(v.fade==0 && !v.ready,"off clears immediately");
+    }
+}
+
 int main() {
-    composedPoses();equipmentTests();recenterTests();recoveryTests();verticalTests();
+    composedPoses();equipmentTests();recenterTests();recoveryTests();verticalTests();comfortTests();
     if(errors)return 1;
     Tracking t{};
     t.focused=t.valid=true;
@@ -170,7 +247,7 @@ int main() {
     t.hands[1].aim.p={.3f,1.43f,-.48f};
     Rig r{};
     Vec base={1,2,3};
-    auto step=[&](){r.update(t,base,Z,false,30);};
+    auto step=[&](){r.update(t,base,Z,false);};
     step();
     assert(same(r.eyes[1].p-r.eyes[0].p,X*(-.064f*.64f)));
     assert(same((r.eyes[1].p+r.eyes[0].p)*.5f,base+Y*.35f));
@@ -208,5 +285,6 @@ int main() {
         assert(p.crop.x0>=0 && p.crop.y0>=0 && p.crop.x1<=1 && p.crop.y1<=1);
     }
     std::puts("PASS stereo, six axes, scaling, controller aim, gestures, tracking loss, snap turn and asymmetric FOV");
+    std::puts("PASS movement options, vignette timing, teleport confirmation and cancellation");
     std::puts("PASS equipment, recenter, space changes, input rearming, vertical movement and laser axes");
 }

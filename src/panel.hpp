@@ -1,5 +1,5 @@
 #pragma once
-#include "space.hpp"
+#include "comfort.hpp"
 #include "language.hpp"
 #include <cstdint>
 #include <string>
@@ -7,10 +7,11 @@
 #include <stdexcept>
 
 namespace vr {
-enum class Page { Game, Home, Pause, Campaign, Retro, Films, Help, Tools, Settings, Confirm, Language };
+enum class Page { Game, Home, Pause, Campaign, Retro, Films, Help, Tools, Settings, Confirm, Language, Comfort };
 enum class Choice { Stage, New, Resume, Checkpoint, Restart, Campaign, Retro, Films,
                     Controls, Tools, Settings, Home, Turn, Scale, Height, Story, Defaults,
-                    Close, Confirm, Back, Skip, Replay, Radio, NextSong, Languages, English, Portuguese };
+                    Close, Confirm, Back, Skip, Replay, Radio, NextSong, Languages, English, Portuguese,
+                    Comfort, Movement, Vignette, Speed, Direction };
 struct StageText {
     std::wstring title, line1, line2;
 };
@@ -71,7 +72,7 @@ struct Panel {
     bool story=false,quit=false,checkpoint=false,hasGame=false;
     bool pendingAnchor=true,changed=false,radio=false,nextSong=false;
     int buzz=-1;
-    float snap=30,scale=.64f,height=.35f;
+    Comfort comfort;
     Cursor pointer[2];
     Pose plane{};
     Tap toggle;
@@ -81,11 +82,9 @@ struct Panel {
     static constexpr float distance=2.f,drop=.10f;
     static constexpr float u(float x) {return (x-600)/500.f;}
     static constexpr float v(float y) {return (400-y)/500.f;}
-    // In a playable level, Settings also includes both radio commands.
-    int rowY(int i) const {return rows.size()>8?186+i*63:191+i*72;}
-    int rowHalf() const {return rows.size()>8?28:32;}
+    static constexpr int rowY(int i) {return 191+i*72;}
     static constexpr float rowLeft=52,rowRight=641;
-    static constexpr int languageRow=4;
+    static constexpr int comfortRow=0,languageRow=2;
     bool open() const {return page!=Page::Game;}
     bool valid(int number) const {return number>0 && number<=int(entries.size());}
     const Entry& entry(int number) const {return entries.at(number-1);}
@@ -119,6 +118,7 @@ struct Panel {
         else if(page==Page::Pause)show(Page::Game);
         else if(page==Page::Tools)show(Page::Help);
         else if(page==Page::Language)show(Page::Settings,languageRow);
+        else if(page==Page::Comfort)show(Page::Settings,comfortRow);
         else show(parent);
     }
     std::wstring decimal(float val) const {
@@ -161,10 +161,24 @@ struct Panel {
         case Page::Films:group(3);break;
         case Page::Help:add(tr(L"Tools",L"Ferramentas"),Choice::Tools);break;
         case Page::Tools:break;
+        case Page::Comfort: {
+            const auto& c=comfort;
+            const wchar_t* shades[]={tr(L"Off",L"Desligada"),tr(L"Light",L"Leve"),
+                                     tr(L"Medium",L"Média"),tr(L"Strong",L"Forte")};
+            add(c.teleport?tr(L"Movement   Teleport",L"Movimento   Teleporte")
+                          :tr(L"Movement   Walk",L"Movimento   Caminhada"),Choice::Movement);
+            add(std::wstring(tr(L"Vignette   ",L"Vinheta   "))+shades[c.vignette],Choice::Vignette);
+            const auto speed=c.speed==100?tr(L"Full",L"Normal"):c.speed==75?tr(L"Medium",L"Média"):tr(L"Slow",L"Lenta");
+            add(std::wstring(tr(L"Walk speed   ",L"Velocidade   "))+speed,Choice::Speed);
+            add(c.handRelative?tr(L"Direction   Left hand",L"Direção   Mão esquerda")
+                              :tr(L"Direction   Head",L"Direção   Cabeça"),Choice::Direction);
+            add(tr(L"Snap turn   ",L"Giro   ")+std::to_wstring(int(c.snap))+L"°",Choice::Turn);
+            add(tr(L"World scale   ",L"Escala   ")+decimal(c.scale),Choice::Scale);
+            add(tr(L"Eye height   ",L"Altura   ")+decimal(c.height),Choice::Height);
+            break;
+        }
         case Page::Settings:
-            add(tr(L"Snap turn   ",L"Giro   ")+std::to_wstring(int(snap))+L"°",Choice::Turn);
-            add(tr(L"World scale   ",L"Escala   ")+decimal(scale),Choice::Scale);
-            add(tr(L"Eye height   ",L"Altura   ")+decimal(height),Choice::Height);
+            add(tr(L"Comfort",L"Conforto"),Choice::Comfort);
             add(story?tr(L"Level intros   On",L"Aberturas   Sim"):tr(L"Level intros   Off",L"Aberturas   Não"),Choice::Story);
             add(tr(L"Language   English",L"Idioma   Português (Brasil)"),Choice::Languages);
             add(tr(L"Restore defaults",L"Restaurar padrões"),Choice::Defaults);
@@ -200,17 +214,22 @@ struct Panel {
         case Choice::Controls:show(Page::Help);return;
         case Choice::Tools:show(Page::Tools);return;
         case Choice::Settings:show(Page::Settings);return;
+        case Choice::Comfort:show(Page::Comfort);return;
         case Choice::Languages:show(Page::Language,language.ptBR?1:0);return;
         case Choice::English:case Choice::Portuguese:language.ptBR=row.choice==Choice::Portuguese;break;
         case Choice::Home:show(Page::Home);return;
         case Choice::Close:show(Page::Confirm);return;
         case Choice::Confirm:quit=true;return;
         case Choice::Back:returnToParent();return;
-        case Choice::Turn:snap=next(snap,{15,30,45,60,90});break;
-        case Choice::Scale:scale=next(scale,{.45f,.55f,.64f,.75f,.85f,1.f});break;
-        case Choice::Height:height=next(height,{.20f,.25f,.30f,.35f,.40f,.45f,.50f});break;
+        case Choice::Movement:comfort.teleport=!comfort.teleport;break;
+        case Choice::Vignette:comfort.vignette=(comfort.vignette+1)%4;break;
+        case Choice::Speed:comfort.speed=comfort.speed==50?100:comfort.speed-25;break;
+        case Choice::Direction:comfort.handRelative=!comfort.handRelative;break;
+        case Choice::Turn:comfort.snap=next(comfort.snap,{15,30,45,60,90});break;
+        case Choice::Scale:comfort.scale=next(comfort.scale,{.45f,.55f,.64f,.75f,.85f,1.f});break;
+        case Choice::Height:comfort.height=next(comfort.height,{.20f,.25f,.30f,.35f,.40f,.45f,.50f});break;
         case Choice::Story:story=!story;break;
-        case Choice::Defaults:snap=30;scale=.64f;height=.35f;story=false;break;
+        case Choice::Defaults:comfort={};story=false;break;
         case Choice::Radio:radio=true;show(Page::Game);return;
         case Choice::NextSong:nextSong=true;show(Page::Game);return;
         }
@@ -226,7 +245,7 @@ struct Panel {
         Vec local=plane.q.inverse().rotate(p-plane.p);
         Cursor hit{600+500*local.x,400-500*local.y,-1,true,p};
         if(hit.x>=rowLeft && hit.x<=rowRight){
-            for(int i=0;i<int(rows.size());i++)if(std::abs(hit.y-rowY(i))<=rowHalf())hit.hit=i;
+            for(int i=0;i<int(rows.size());i++)if(std::abs(hit.y-rowY(i))<=32)hit.hit=i;
         }
         return hit;
     }

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import winreg
 
-from build import ROOT, LOCAL, BUILD, BIN, build, sha
+from build import ROOT, LOCAL, BUILD, BIN, build, sha, stale
 from isolate import VR_SHA
 import campaign
 import preferences
@@ -20,7 +20,25 @@ from prepare import RUNTIME, APP, LEVELS, copy, prepare, private_path, reservati
 
 SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug',
           'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film',
-          'stages', 'ending', 'credits', 'lesson', 'language')
+          'stages', 'ending', 'credits', 'lesson', 'language', 'comfort', 'comfort_pt', 'speed50',
+          'speed75', 'speed100', 'teleport')
+
+
+def steam_ready():
+    # The game shows a blocking dialog if the Steam client is closed.
+    # A stale registry entry alone does not prove a live client.
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam\ActiveProcess") as key:
+            pid = int(winreg.QueryValueEx(key, "pid")[0])
+            if pid <= 0 or not winreg.QueryValueEx(key, "ActiveUser")[0]:
+                return False
+        tasklist = Path(os.environ["SystemRoot"]) / "System32/tasklist.exe"
+        output = subprocess.check_output(
+            [tasklist, "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], timeout=8,
+            creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.DEVNULL)
+        return output.lower().startswith(b'"steam.exe"')
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def steam_profiles():
@@ -159,11 +177,23 @@ def play(args, lab, env):
                 return 30
 
 
+def native_update(lab):
+    # Updated Lua can require new entry points from TinyVRPad. Rebuild old
+    # binaries on source upgrades before copying the scripts into the game.
+    source = ROOT / "src"
+    common = [*source.glob("*.hpp"), *(ROOT / "scripts").glob("build.py")]
+    if stale(BUILD / "TinyVRPad.dll", [*common, *source.glob("*.cpp"), *source.glob("*.def")]):
+        return True
+    tests = ROOT / "tests"
+    return lab and stale(BUILD / "TinyVRLab.dll", [*common, *tests.glob("*.hpp"), *tests.glob("runtime.cpp")])
+
+
 def run(args):
     lab = args.lab or args.preview
     env = dict(os.environ)
-    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU", "TINYVR_STORY",
-              "TINYVR_TIMELINE_TEST", "TINYVR_LANGUAGE", "TINYVR_LAST", "TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN"):
+    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU",
+              "TINYVR_TIMELINE_TEST", "TINYVR_LANGUAGE", "TINYVR_LAST",
+              *("TINYVR_" + key.upper() for key in preferences.CHOICES)):
         env.pop(k, None)
     settings_path = LOCAL / "preferences.json"
     if not lab:
@@ -181,7 +211,7 @@ def run(args):
     if lab:
         required.append('TinyVRLab.dll')
     binaries = [private_path(BUILD / name) for name in required]
-    if args.build or not all(path.is_file() for path in binaries):
+    if args.build or not all(path.is_file() for path in binaries) or (not args.check and native_update(lab)):
         private_path(LOCAL / 'deps', directory=True)
         build(lab)
     if lab:
@@ -199,6 +229,10 @@ def run(args):
                            stderr=None if lab else subprocess.PIPE)
     if probe.returncode or args.check:
         return probe.returncode
+    if not steam_ready():
+        print("Abra a Steam, entre na sua conta e tente de novo." if pt_br
+              else "Open Steam, sign in and try again.", file=sys.stderr)
+        return 7
     # The engine writes this file itself, outside of prepare.write().
     private_path(RUNTIME / 'default.save')
     for marker in ('practice.pending', 'simulation.pending'):

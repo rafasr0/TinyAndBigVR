@@ -50,7 +50,7 @@ bool deviceTest() {
     const char* scene=std::getenv("TINYVR_SCENE");
     return scene && !std::strcmp(scene,"device");
 }
-bool asymmetric(){return scenario=="tracking" || scenario=="device";}
+bool asymmetric(){return scenario=="tracking" || scenario=="device" || scenario=="comfort";}
 const Pose previousFromNew{{.28f,-.12f,.39f},Quat::axis(Y,.37f)};
 // Compute raw poses in the changed LOCAL reference space. The simulated
 // physical headset and both hands remain stationary across the transition.

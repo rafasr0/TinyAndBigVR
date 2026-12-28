@@ -1,5 +1,5 @@
 #pragma once
-#include "space.hpp"
+#include "comfort.hpp"
 
 namespace vr {
 enum class Tool { None, Laser, Rope, Rocket };
@@ -30,14 +30,16 @@ struct Rig {
     bool leftReady=false,rightReady=false;
     Vec anchor{},lockedForward{},flatRight{},flatUp{};
     Pose localStart{},ropeStart{};
-    Vec localFlat=FWD;
+    Vec localFlat=FWD,handFlat{};
+    Teleport teleport;
 
     void disarm() {
+        teleport={};handFlat={};
         pad={};tracked[0]=tracked[1]=false;
         centerReady=jumpReady=moveReady=false;
         leftReady=rightReady=turnReady=false;
     }
-    void update(const Tracking& t,Vec base,Vec gameDirection,bool recenter,float snapDegrees) {
+    void update(const Tracking& t,Vec base,Vec gameDirection,bool recenter,const Comfort& comfort={}) {
         pointValid.fill(false);
         if(!t.valid){disarm();return;}
         const auto& left=t.hands[0];
@@ -57,10 +59,13 @@ struct Rig {
         Vec forward=t.forward();forward.y=0;
         if(forward.length()>.25f)localFlat=forward.unit();
         centerReady=t.focused && left.tracked && !left.primary;
-        if(!t.focused || !right.tracked)turnReady=false;
+        const bool wasAiming=teleport.aiming;
+        teleport.input(t,comfort.teleport && pad.tool==Tool::None && !cutting && !recenter);
+        const bool pointing=wasAiming || teleport.aiming;
+        if(!t.focused || !right.tracked || pointing)turnReady=false;
         else if(std::abs(right.stickX)<.35f)turnReady=true;
         if(turnReady && std::abs(right.stickX)>.75f && pad.tool==Tool::None) {
-            origin.snap(-std::copysign(rad(snapDegrees),right.stickX),t.center());
+            origin.snap(-std::copysign(rad(comfort.snap),right.stickX),t.center());
             turnReady=false;
         }
         for(int i=0;i<2;i++){
@@ -87,6 +92,10 @@ struct Rig {
         if(tracked[1] && !right.primary)jumpReady=true;
         if(tracked[0] && left.trigger<.30f)leftReady=true;
         if(tracked[1] && right.trigger<.30f && !right.secondary)rightReady=true;
+        if(pointing)leftReady=rightReady=jumpReady=false;
+        // A can arrive in the very first forward-stick sample, before an
+        // arc was visible. Require a fresh press for any subsequent jump.
+        if(comfort.teleport && left.stickY>.4f)jumpReady=false;
         Tool old=pad.tool;
         Pose oldRay=pad.ray;
         pad={};pad.previous=old;
@@ -138,11 +147,16 @@ struct Rig {
         pad.jump=jumpReady && right.primary;
         // Keep the last stable heading in tracking space so a snap turn
         // also changes movement while the user looks straight up or down.
-        Vec faceHead=origin.basis().rotate(localFlat);
-        Vec walk=moveReady ? faceHead*moveY+faceHead.cross(Y)*moveX : Vec{};
+        if(!tracked[0])handFlat={};
+        if(tracked[0] && comfort.handRelative) {
+            Vec hand=left.aim.q.forward();hand.y=0;
+            if(hand.length()>.25f)handFlat=hand.unit();
+        }
+        const Vec direction=origin.basis().rotate(comfort.handRelative && handFlat.length()>.5f?handFlat:localFlat);
+        Vec walk=moveReady && !comfort.teleport ? direction*moveY+direction.cross(Y)*moveX : Vec{};
         gameDirection.y=0;
         Vec face=gameDirection.unit();
-        float inv=1.f/std::max(1.f,walk.length());
+        float inv=(comfort.speed/100.f)/std::max(1.f,walk.length());
         pad.moveX=walk.dot(face.cross(Y))*inv;
         pad.moveY=walk.dot(face)*inv;
     }

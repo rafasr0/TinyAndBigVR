@@ -34,6 +34,14 @@ CASES = {
     "menu": Case("menu", 420, 1408, (5, 13, 27, 54, 74, 89, 107, 130, 161, 194, 226, 264, 272, 283, 310, 345, 403)),
     "language": Case("language", 355, 1536, (5, 29, 48, 73, 92, 111, 132, 167, 186, 206, 217, 234,
                                             257, 277, 296, 324)),
+    "comfort": Case("comfort", 450, 1200, (5, 40, 58, 71, 84, 101, 115, 132, 163, 190, 200, 207,
+                                            226, 287, 321, 368, 410, 449), "--level 01tutorial"),
+    "comfort_pt": Case("comfort_pt", 460, 1280, (40, 68, 86, 97, 114, 134, 155, 181, 227, 252,
+                                                  296, 315, 342, 387, 415, 450), "--level 01bcliff"),
+    "teleport": Case("teleport", 453, 1248, (5, 38, 59, 86, 114, 156, 184, 208, 217, 228, 265, 287,
+                                              315, 340, 370, 377, 418, 450), "--level 01bcliff"),
+    **{f"speed{value}": Case(f"speed{value}", 430, 800, (130, 198, 270, 420), "--level 01tutorial")
+       for value in (50, 75, 100)},
     "pointer": Case("pointer", 530, 920, (4, 14, 23, 43, 48, 62, 121, 169, 218, 342, 380, 441, 478, 521)),
     "journey": Case("journey", 410, 1280, (12, 17, 28, 116, 132, 158, 189, 222, 291, 350, 400)),
     "film": Case("film", 620, 1300, (20, 110, 155, 220, 266, 328, 375, 425, 485, 530, 570, 602),
@@ -79,6 +87,110 @@ def screen_bounds(eye):
     return points[0] / eye.w, points[-1] / eye.w
 
 
+def check_arc(folder, side, frame, expected):
+    eye = image(folder, frame, side)
+    if expected in ("blocked", "feet"):
+        top, bottom = (.90, 1) if expected == "feet" else (.45, .76)
+        pixels = (eye.rgb(x, y) for x in range(int(.25*eye.w), int(.75*eye.w), 3)
+                  for y in range(int(top*eye.h), int(bottom*eye.h), 3))
+        count = sum(r > 215 and 60 < g < 115 and 52 < b < 105 for r, g, b in pixels)
+    else:
+        # Exclude the blue trim on the right tool when the arc disappears.
+        pixels = (eye.rgb(x, y) for x in range(int(.34*eye.w), int(.62*eye.w), 3)
+                  for y in range(int(.53*eye.h), int(.90*eye.h), 3))
+        count = sum(r < 100 and g > 205 and b > 195 for r, g, b in pixels)
+    require(count < 15 if expected == "hidden" else count > 45,
+            f"Expected {expected} teleport path at {frame} in eye {side}")
+
+
+def check_teleport(folder, text, state):
+    ordered(text, "menu page=11 ", "preference teleport=1", "Scape resume 01bcliff")
+    require(re.findall(r"^teleport frame=(\d+) accepted=(\d)", text, re.M) ==
+            [('217', '1'), ('297', '0'), ('377', '1')] and text.count("Scape teleport landed") == 2,
+            "Teleport did not require a valid confirmation")
+    require(all(action == "idle" for i, (action, *_) in state.items() if i >= 120),
+            "Teleport leaked into a jump or walk")
+    for start, end in ((120, 200), (220, 360), (380, 440)):
+        require(all(math.dist(state[start][2], state[i][2]) < .05 for i in range(start, end+1, 20)),
+                "Moved while aiming, cancelling or rejecting a landing")
+    for start, end in ((200, 220), (360, 380)):
+        require(.65 < math.dist(state[start][2], state[end][2]) < 5.35, "Missing or excessive teleport")
+
+    for side in "LR":
+        def patch(frame, left, top, right, bottom):
+            eye = image(folder, frame, side)
+            return [eye.rgb(x, y) for x in range(int(eye.w*left), int(eye.w*right), 3)
+                    for y in range(int(eye.h*top), int(eye.h*bottom), 3)]
+
+        for frame in (156, 184, 208, 370):
+            check_arc(folder, side, frame, "hidden" if frame == 184 else "clear")
+        check_arc(folder, side, 287, "blocked")
+        for frame in (208, 217, 265, 370, 377, 418):
+            area = patch(frame, .26, .30, .68, .65)
+            value = sum(map(sum, area)) / (3*len(area))
+            require(5 < value < 45 if frame in (217, 377) else value > 70,
+                    f"Teleport blink {frame} in eye {side}")
+
+
+def check_motion(folder, text, name):
+    state = parse_state(text)
+    samples = {int(i): (int(ms), float(shade), float(amount)) for i, ms, shade, amount in re.findall(
+        r"Scape motion frame=(\d+) ms=(\d+) shade=([\d.]+) stick=([\d.]+)", text)}
+    require(" tool=" not in text and "state=dead" not in text.lower() and "teleport trace failed" not in text
+            and len(samples) >= 40, "Motion session")
+    if name == "comfort_pt":
+        for side in "LR":
+            check_arc(folder, side, 227, "clear")
+            check_arc(folder, side, 252, "feet")
+        ordered(text, "preference language=pt-BR", "menu page=11 ", "preference vignette=1",
+                "preference speed=75", "preference hand_relative=1", "preference teleport=1",
+                "Scape resume 01bcliff", "Scape pause 01bcliff", "preference turn=30",
+                "preference scale=0.64", "preference height=0.35", "preference teleport=0",
+                "preference vignette=0", "preference speed=100", "preference hand_relative=0",
+                "preference story=0", "menu page=11 ", "lang=pt-BR", "Scape resume 01bcliff")
+        require(text.count("preference language=") == 1 and "teleport frame=" not in text,
+                "Reset changed the language, or cancelled teleport triggered")
+        require(all(shade == 0 and amount == (1 if 390 <= i < 425 else 0)
+                    for i, (_, shade, amount) in samples.items()), "Walk or vignette not restored")
+        require(math.dist(state[220][2], state[380][2]) < .05 and
+                math.dist(state[380][2], state[440][2]) > 1, "Walk after restoring defaults")
+        return
+    if name != "comfort":
+        require(all(shade == 0 for _, shade, _ in samples.values()), "Vignette enabled without input")
+    if name == "teleport":
+        require(all(amount == 0 for _, _, amount in samples.values()), "Walking during teleport")
+        check_teleport(folder, text, state)
+        return
+
+    cap = .75 if name == "comfort" else int(name[5:])/100
+    require(all(abs(amount - (cap if 200 <= i < 305 else 0)) < .001
+                for i, (_, _, amount) in samples.items()), "Wrong stick limit")
+    start, end = (state[i][2] for i in (200, 300))
+    elapsed = (samples[300][0] - samples[200][0])/1000
+    lower, upper = {1: (5.5, 11), .75: (2.1, 4.5), .5: (.5, 2.1)}[cap]
+    require(elapsed > 0 and lower < math.dist(start, end)/elapsed < upper, "Unexpected character speed")
+    dx, dz = end[0] - start[0], end[2] - start[2]
+    if name != "comfort":
+        require(dz > 3*abs(dx), "Head-relative movement changed")
+        return
+    ordered(text, "preference vignette=1", "preference vignette=2", "preference vignette=3",
+            "preference speed=75", "preference hand_relative=1", "Scape resume 01tutorial")
+    require(-dx > 3*abs(dz), "Walk did not follow the left hand")
+    require(all(samples[i][1] == 0 for i in range(150, 201, 10)), "Leaning triggered a vignette")
+    require(0 < samples[210][1] < 1 == samples[240][1] and 0 < samples[320][1] < 1
+            and samples[400][1] == 0, "Motion vignette timing")
+    for side in "LR":
+        for frame in (163, 190, 287, 410):
+            eye = image(folder, frame, side)
+            corners = sum(sum(eye.rgb(int(eye.w*x), int(eye.h*y))) for x in (.07, .93)
+                          for y in (.06, .94))/12
+            require(corners < 20 if frame == 287 else corners > 60, f"Vignette {frame} in eye {side}")
+            # Sand is strongly tinted. Measure luminance rather than counting white pixels.
+            center = [sum(eye.rgb(x, y))/3 for x in range(int(.4*eye.w), int(.6*eye.w), 5)
+                      for y in range(int(.45*eye.h), int(.62*eye.h), 5)]
+            require(sum(center)/len(center) > 100, f"Occluded center in eye {side}")
+
+
 def check_film(folder, text):
     ordered(text, 'cinema=1', 'manual=1', 'Scape pause 01tutorial', 'Scape resume 01tutorial')
     require("advance frame" not in text and "cinema=0" not in text, "Unrequested dismissal")
@@ -120,6 +232,11 @@ def check_stages(folder, text):
     require(re.findall(r'playing=(\w+) ', text) == list(names[:-2]), "Failed to enter first person")
     require(text.count("Scape change ") == 15 and text.count("Scape pause ") == 15, "Menu route count")
     require("checkpoint requested" not in text and " tool=" not in text, "Leaked selection trigger")
+    landings = re.findall(r"Scape landing samples (\w+) valid=(\d+)", text)
+    require([k for k, _ in landings] == list(campaign.LEVELS[:-2]), "Missing teleport samples")
+    require("teleport trace failed" not in text and "teleport landed" not in text, "Spawn geometry probe")
+    for level, count in landings:
+        require(1 <= int(count) <= 12, f"No supported landing at {level}")
     for n, key in enumerate(campaign.LEVELS[:-2]):
         pair = [image(folder, 176*n + 130, side) for side in "LR"]
         # A single duplicated buffer can pass the frame count check.
@@ -181,6 +298,8 @@ def verify(folder, name):
                 require(sum(a != b for a, b in zip(first, second)) > 150 and
                         first == region(back) and second == region(paused),
                         f"Language texture did not refresh in eye {side}")
+    elif name in ("teleport", "comfort", "comfort_pt") or name.startswith("speed"):
+        check_motion(folder, text, name)
     elif name == "pointer":
         ordered(text, "Scape change 01bcliff -> 02bridge", "Scape pause 02bridge",
                 "checkpoint requested frame=136", "Scape resume 02bridge",

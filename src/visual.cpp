@@ -274,6 +274,35 @@ struct Pointer {
             last=end;
         }
     }
+    void landing(const Teleport& path) const {
+        if(!path.visible)return;
+        // Reconstruct the same quadratic arc that the scene rays followed.
+        const Color tint=path.valid?cyan:0xff6854;
+        const Vec control=path.bend*2-(path.start+path.end)*.5f;
+        auto point=[&](float t){
+            return path.start*((1-t)*(1-t))+control*(2*t*(1-t))+path.end*(t*t);
+        };
+        for(int i=0;i<28;++i){
+            Vec a=point(i/28.f),b=point((i+.85f)/28.f);
+            line(a,b,.005f,ink,.86f,.009f);
+            line(a,b,.0024f,tint,1,.005f);
+        }
+        const Vec n=path.normal,center=path.end+n*.035f;
+        Vec u=n.cross(std::abs(n.y)>.9f?Z:Y).unit(),v=n.cross(u).unit();
+        auto mark=[&](Vec a,Vec b){
+            line(center+a,center+b,.007f,ink,1,.018f);
+            line(center+a,center+b,.0038f,tint,1,.01f);
+        };
+        ring(center,u,v,.26f,ink,.008f,.9f);
+        ring(center,u,v,.26f,tint,.004f,1);
+        if(path.valid) {
+            ring(center,u,v,.21f,tint,.0017f,1);
+            for(Vec d:{u,u*(-1),v,v*(-1)})mark(d*.26f,d*.34f);
+        } else {
+            mark((u+v)*-.13f,(u+v)*.13f);
+            mark((u-v)*-.13f,(u-v)*.13f);
+        }
+    }
     void draw(const Rig& r,int hand) const {
         const bool right=hand==1;
         auto& pad=r.pad;
@@ -356,7 +385,8 @@ void drawTools(const Rig& r,int eye,float farPlane) {
     glDepthMask(GL_FALSE);
     glBegin(GL_QUADS);
     Pointer pointer{view};
-    for(int i=0;i<2;i++)if(r.tracked[i] && r.equipped(i))pointer.draw(r,i);
+    if(r.teleport.aiming)pointer.landing(r.teleport);
+    else for(int i=0;i<2;i++)if(r.tracked[i] && r.equipped(i))pointer.draw(r,i);
     glEnd();
 }
 }

@@ -6,13 +6,13 @@
 
 Protótipo de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers**. O seletor em VR cobre as seis fases da campanha, os sete desafios retrô, a abertura e o epílogo da versão Steam de 64 bits para Windows, build 514136. A simulação do jogo roda uma vez por quadro e a câmera desenha duas vistas com a pose e o campo de visão de cada olho. As ferramentas são modelos originais do mod.
 
-Os testes com o jogo instalado usam poses simuladas de cabeça e controles. Cobrem menus, entradas e saídas de fase, legendas, créditos, cortes, gancho, foguete, caminhada e salto. Os testes de transição acionam eventos de saída e deixam a resolução dos desafios e o combate completo para uma partida jogada. A experiência física no Quest 3 via Virtual Desktop ainda precisa de validação. O protótipo requer um PC com GPU NVIDIA e suporte a WGL_NV_DX_interop2.
+Os testes com o jogo instalado usam poses simuladas de cabeça e controles. Cobrem menus, entradas e saídas de fase, legendas, créditos, cortes, gancho, foguete, caminhada, salto, teleporte e ajustes de conforto. Os testes de transição acionam eventos de saída e deixam a resolução dos desafios e o combate completo para uma partida jogada. A experiência física no Quest 3 via Virtual Desktop ainda precisa de validação. O protótipo requer um PC com GPU NVIDIA e suporte a WGL_NV_DX_interop2.
 
 ## Primeira partida
 
 1. Conecte o Quest 3 ao PC pelo Virtual Desktop e abra **Testar-Quest.cmd**. O atalho identifica o runtime OpenXR e abre uma sala de teste sem iniciar Tiny and Big nem acessar os saves. Para só consultar a conexão, use **Verificar-OpenXR.cmd**.
 2. Na sala, incline a cabeça de lado e confira se a régua de um metro e os alvos permanecem no lugar. Experimente os dois gatilhos e B, um por vez. O painel confirma os três comandos. Mantenha Y por 1,6 segundo ou pressione Esc no teclado para sair do teste.
-3. Para jogar, deixe a Steam aberta, feche outras sessões de Tiny and Big e abra **Jogar-VR.cmd**. Olhe para a frente. Aponte para uma opção e aperte o gatilho de qualquer mão. Também pode usar o analógico esquerdo e A. Pressione X para trazer o painel à sua frente.
+3. Para jogar, entre na sua conta da Steam, feche outras sessões de Tiny and Big e abra **Jogar-VR.cmd**. Olhe para a frente. Aponte para uma opção e aperte o gatilho de qualquer mão. Também pode usar o analógico esquerdo e A. Pressione X para trazer o painel à sua frente.
 
 | Atalho | Área |
 | --- | --- |
@@ -25,6 +25,7 @@ O mod usa o runtime OpenXR ativo no Windows com Direct3D 11. O Virtual Desktop �
 
 - Se aparecer `No OpenXR runtime available` ou `Nenhum runtime OpenXR disponivel`, conecte o Quest no Virtual Desktop e confira a opção de OpenXR no Streamer. Se já usa SteamVR, abra-o antes de repetir a verificação.
 - Se o nome do runtime aparecer junto de `Headset not ready` ou `Sem headset pronto`, confira se a sessão do headset está conectada ao PC.
+- Se aparecer `Open Steam, sign in and try again` ou `No running Steam client detected`, abra a Steam, espere a biblioteca carregar e execute **Jogar-VR.cmd** outra vez. O iniciador verifica o cliente antes de abrir o jogo. A sala de teste funciona sem a Steam.
 - Se a verificação passar, experimente a ponte para observar a escala ou o penhasco para testar as ferramentas.
 
 A sala de teste usa a mesma renderização das ferramentas e o mesmo envio de imagens do mod. Os alvos indicam a direção da mira. A confirmação no painel registra a entrada do controle, independentemente de onde o usuário apontou. A física dos objetos pertence ao jogo. A sala fecha automaticamente após três minutos de teste e deixa um relatório em `evidence/quest`. O teste não mede a altura física do usuário.
@@ -41,15 +42,32 @@ A troca vale na hora para menus, nomes de fases, dicas, comandos e botões das l
 - **Levels** (Fases) abre Tutorial, Penhasco, Ponte, Pirâmide, Interior ou Confronto final. **Retro challenges** (Desafios retrô) leva às sete salas de treino, cada uma com seu conjunto de ferramentas. A seleção direta começa com uma entrada curta. Para ver as introduções, ative **Settings → Level intros** (Ajustes → Aberturas).
 - **Cutscenes** (Cenas) exibe a abertura ou o epílogo. A câmera do jogo se move dentro de uma tela fixa no espaço. X reposiciona a tela. As legendas usam o texto em inglês da instalação e indicam **A** quando a cena espera confirmação. O epílogo mostra as 18 páginas de créditos e volta ao menu.
 - Toque em **Y** para pausar. O cenário para enquanto a cabeça e os controles continuam rastreados. No painel, **B** volta e **Y** retoma. É possível voltar ao checkpoint, recomeçar uma fase, escolher outro destino e consultar os controles. Na abertura e no epílogo, o painel oferece pular e rever a cena.
-- **Settings** (Ajustes) inclui giro, escala e altura dos olhos. Durante o jogo também oferece rádio e troca de música. Os ajustes de conforto, a opção de aberturas e a última fase jogada ficam em `local/preferences.json` após encerrar uma sessão de headset normalmente. **Replay last level** (Repetir última fase) recomeça a fase. Os atalhos diretos mantêm a entrada curta.
+- **Settings** (Ajustes) reúne conforto, aberturas e idioma. Durante o jogo também oferece rádio e troca de música. Os ajustes de conforto, a opção de aberturas e a última fase jogada ficam em `local/preferences.json` após encerrar uma sessão de headset normalmente. **Replay last level** (Repetir última fase) recomeça a fase. Os atalhos diretos mantêm a entrada curta.
+
+## Conforto e teleporte
+
+No menu inicial ou na pausa, abra **Settings → Comfort** ou **Ajustes → Conforto**. Selecione uma opção para alternar os valores.
+
+| Ajuste | Padrão | Alternativas |
+| --- | --- | --- |
+| Movimento | Caminhada | Teleporte |
+| Vinheta | Desligada | Leve, Média ou Forte. As bordas escurecem aos poucos quando o personagem se desloca e clareiam quando ele para. Inclinar a cabeça por si só mantém a imagem livre. |
+| Velocidade | Normal | Média e Lenta limitam a entrada do analógico a 75% e 50%. A velocidade do personagem depende da resposta do jogo. |
+| Direção | Cabeça | Mão esquerda. A caminhada segue a direção em que o controle esquerdo aponta. |
+
+Selecione **Movimento** até aparecer **Teleporte**. Empurre o analógico esquerdo para a frente e mantenha-o nessa posição. Mire com a mão esquerda e aperte **A** quando aparecer um círculo azul-claro. Um X vermelho indica que o caminho ou o destino está bloqueado. Solte o analógico para cancelar ou preparar o próximo passo. Fora da mira, **A** continua pulando.
+
+O teleporte dá passos curtos em chão contínuo. O mod verifica se há apoio, inclinação adequada e espaço livre no caminho e no destino. Repete a verificação na hora de confirmar. Para saltos longos e trechos que exigem movimento contínuo, use **Caminhada + Normal**. Ainda falta conferir os eventos de cada fase em uma partida completa.
+
+O painel também oferece giro em passos de 30°, escala de 0,64 e altura de 0,35 como padrões. Reduzir a escala faz o mundo parecer maior. **Ajustes → Restaurar padrões** restaura o conforto e as aberturas de fase e mantém o idioma.
 
 ## Controles Touch
 
 | Controle | Ação |
 | --- | --- |
-| Analógico esquerdo | Andar na direção da cabeça ou para os lados |
-| Analógico direito | Girar em passos de 30 graus |
-| A | Pular, confirmar no menu ou avançar uma fala sinalizada |
+| Analógico esquerdo | Caminhar ou mirar o teleporte |
+| Analógico direito | Girar em passos de tamanho configurável |
+| A | Pular, confirmar o teleporte ou uma opção do menu, ou avançar uma fala sinalizada |
 | X | Recentralizar a posição dos olhos sem girar o mundo, ou reposicionar o menu e o telão |
 | Gatilho direito | Apontar, segurar para fixar o ponto de corte, mover a mão e soltar para cortar |
 | Gatilho esquerdo | Segurar até o gancho prender. Recuar a mão para puxar ou andar para trás |
@@ -104,7 +122,7 @@ python scripts/run.py --check
 
 O [roteiro de validação](validacao.md) explica os testes sem Steam, os testes de física e campanha, a gravação local e a conferência no headset.
 
-Após editar C++, rode novamente `python scripts/build.py` ou passe `--build` ao iniciador. Os testes guardam imagens e relatórios em `evidence`. O log do mod fica em `local/runtime/TinyVR.log`.
+Ao atualizar os fontes, o iniciador verifica se o módulo nativo do jogo precisa ser recompilado. Para compilar manualmente, rode `python scripts/build.py` ou passe `--build` ao iniciador. Os testes guardam imagens e relatórios em `evidence`. O log do mod fica em `local/runtime/TinyVR.log`.
 
 Para ajustar a escala e o giro em uma sessão, use `python scripts/run.py --menu --scale 0.64 --height 0.35 --turn 30 --size 2048`. A escala é expressa em unidades de jogo por metro e afeta cabeça, distância interpupilar e mãos igualmente. Reduzi-la faz o mundo parecer maior. A altura é o deslocamento vertical dos olhos em relação à origem do personagem. O tamanho é o lado da imagem interna em pixels antes do recorte por olho.
 

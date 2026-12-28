@@ -21,6 +21,32 @@ import run
 from run import steam_profiles
 
 
+class SteamStatus(unittest.TestCase):
+    def test_client_must_be_signed_in_and_match_the_recorded_pid(self):
+        values = {"pid": 42, "ActiveUser": 1}
+        with patch.object(run.winreg, "OpenKey"), patch.object(run.winreg, "QueryValueEx",
+                side_effect=lambda key, name: (values[name], 4)), patch.object(run.subprocess, "check_output") as check:
+            check.return_value = b'"Steam.exe","42","Console"'
+            self.assertTrue(run.steam_ready())
+            self.assertIn("PID eq 42", check.call_args.args[0])
+            for stale in (b"", b'"steamwebhelper.exe","42"', b'No tasks'):
+                check.return_value = stale
+                self.assertFalse(run.steam_ready())
+            check.reset_mock()
+            values["ActiveUser"] = 0
+            self.assertFalse(run.steam_ready())
+            values.update(pid=0, ActiveUser=1)
+            self.assertFalse(run.steam_ready())
+            check.assert_not_called()
+
+    def test_unavailable_client_stops_before_game_launch(self):
+        with patch.object(run.winreg, "OpenKey", side_effect=FileNotFoundError):
+            self.assertFalse(run.steam_ready())
+        with patch.object(run.winreg, "OpenKey"), patch.object(run.winreg, "QueryValueEx", return_value=(42, 4)), \
+                patch.object(run.subprocess, "check_output", side_effect=run.subprocess.TimeoutExpired("tasklist", 8)):
+            self.assertFalse(run.steam_ready())
+
+
 class Isolation(unittest.TestCase):
     def setUp(self):
         scratch = ROOT / "local/review-isolation"
@@ -38,6 +64,7 @@ class Isolation(unittest.TestCase):
         self.enterContext(patch.object(run, "copy"))
         self.enterContext(patch.object(run, "sha", return_value=run.VR_SHA))
         self.profiles = self.enterContext(patch.object(run, "steam_profiles", return_value={}))
+        self.steam = self.enterContext(patch.object(run, "steam_ready", return_value=True))
         self.prepare = self.enterContext(patch.object(run, "prepare"))
         self.build = self.enterContext(patch.object(run, "build", side_effect=self.compile))
         self.compile(True)
@@ -119,6 +146,35 @@ class Isolation(unittest.TestCase):
             self.status = "stereo=1 failed=0\n"
             self.assertEqual(self.play("--menu"), 0)
             self.assertEqual(self.launch.call_args.kwargs["env"]["TINYVR_LANGUAGE"], "en")
+
+    def test_comfort_preferences_across_menu_direct_levels_and_simulation(self):
+        path = run.LOCAL / "preferences.json"
+        keys = ("TINYVR_SPEED", "TINYVR_VIGNETTE", "TINYVR_HAND_RELATIVE", "TINYVR_TELEPORT")
+        with patch.dict(os.environ, {key: "1" for key in keys}):
+            self.status = ("stereo=1 failed=0\npreference speed=75\npreference vignette=2\n"
+                           "preference hand_relative=1\npreference teleport=1\npreference language=pt-BR\n")
+            self.assertEqual(self.play("--menu"), 0)
+            env = self.launch.call_args.kwargs["env"]
+            self.assertEqual([env.get(k) for k in keys], [None] * len(keys))
+            saved = path.read_bytes()
+            self.assertEqual(json.loads(saved), {"speed": 75, "vignette": 2, "hand_relative": 1, "teleport": 1, "language": "pt-BR"})
+            self.status = ("stereo=1 failed=0\npreference speed=100\npreference vignette=0\n"
+                           "preference hand_relative=0\npreference teleport=0\n")
+            for mode in ("--lab", "--preview"):
+                self.assertEqual(self.play(mode, "--menu"), 0)
+                env = self.launch.call_args.kwargs["env"]
+                self.assertEqual([env.get(k) for k in keys], [None] * len(keys))
+                self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(self.play("--level", "01bcliff"), 0)
+            env = self.launch.call_args.kwargs["env"]
+            self.assertEqual([env.get(k) for k in keys], ["75", "2", "1", "1"])
+            self.assertEqual(json.loads(path.read_bytes()), {
+                "speed": 100, "vignette": 0, "hand_relative": 0, "teleport": 0, "language": "pt-BR"})
+            path.write_text('{"speed":0,"vignette":4,"hand_relative":true,"teleport":"1"}', encoding="utf8")
+            self.status = "stereo=1 failed=0\n"
+            self.assertEqual(self.play("--menu"), 0)
+            env = self.launch.call_args.kwargs["env"]
+            self.assertEqual([env.get(k) for k in keys], [None] * len(keys))
 
     def test_invalid_preferences_and_failed_run(self):
         prefs = run.LOCAL / "preferences.json"
@@ -225,6 +281,20 @@ class Isolation(unittest.TestCase):
         self.launch.assert_not_called()
         self.profiles.assert_not_called()
 
+    def test_missing_steam_never_opens_the_game(self):
+        self.steam.return_value = False
+        for mode in (("--menu",), ("--lab",), ("--preview",)):
+            with redirect_stderr(StringIO()) as message:
+                self.assertEqual(self.play(*mode), 7)
+            self.assertIn("Open Steam", message.getvalue())
+        self.assertEqual(self.play("--check"), 0)
+        self.assertEqual(self.steam.call_count, 3)
+        self.prepare.assert_not_called()
+        self.launch.assert_not_called()
+        self.profiles.assert_not_called()
+        self.assertFalse((run.LOCAL / "practice.pending").exists())
+        self.assertFalse((run.LOCAL / "simulation.pending").exists())
+
     def test_probe_creates_no_game_session_or_capture(self):
         self.assertEqual(self.play("--lab", "--check"), 0)
         self.prepare.assert_not_called()
@@ -259,6 +329,25 @@ class Isolation(unittest.TestCase):
         self.launch.assert_not_called()
         self.profiles.assert_not_called()
         self.assertFalse((self.root / "evidence").exists())
+
+    def test_updated_native_controls_are_rebuilt_before_loading_lua(self):
+        source = run.ROOT / 'src'
+        source.mkdir()
+        (source / 'pad.def').write_text('tb_teleport\ntb_landing\n')
+        os.utime(run.BUILD / 'TinyVRPad.dll', (1000000000, 1000000000))
+        self.assertEqual(self.play("--check"), 0)
+        self.build.assert_not_called()
+        self.assertEqual(self.play("--menu"), 0)
+        self.build.assert_called_once_with(False)
+        self.build.reset_mock()
+        self.assertEqual(self.play("--menu"), 0)
+        self.build.assert_not_called()
+        scenarios = run.ROOT / 'tests'
+        scenarios.mkdir()
+        (scenarios / 'panel_input.hpp').touch()
+        os.utime(run.BUILD / 'TinyVRLab.dll', (1000000000, 1000000000))
+        self.assertEqual(self.play("--lab"), 0)
+        self.build.assert_called_once_with(True)
 
     def test_missing_component_rebuilt(self):
         for name in ("openxr_loader.dll", "TinyVRPad.dll"):

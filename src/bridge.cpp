@@ -32,9 +32,13 @@ struct Game {
     bool advancePressed=false;
     Game() {
         panel.language=Language::current();
-        panel.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
-        panel.height=config("TINYVR_HEIGHT",.35f,.1f,.9f);
-        panel.snap=config("TINYVR_TURN",30.f,10.f,90.f);
+        panel.comfort.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
+        panel.comfort.height=config("TINYVR_HEIGHT",.35f,.1f,.9f);
+        panel.comfort.snap=config("TINYVR_TURN",30.f,10.f,90.f);
+        panel.comfort.speed=int(config("TINYVR_SPEED",100,50,100));
+        panel.comfort.vignette=int(config("TINYVR_VIGNETTE",0,0,3));
+        panel.comfort.handRelative=config("TINYVR_HAND_RELATIVE",0,0,1)>0;
+        panel.comfort.teleport=config("TINYVR_TELEPORT",0,0,1)>0;
         panel.story=config("TINYVR_STORY",0,0,1)>0;
         panel.last=int(config("TINYVR_LAST",0,0,100));
         homeNext=config("TINYVR_MENU",0,0,1)>0;
@@ -42,7 +46,7 @@ struct Game {
     void enter(int stage,int mask) {
         board.clear();
         advance=centerScreen={};advancePressed=false;
-        rig=Rig{};rig.origin.scale=panel.scale;rig.origin.eyeHeight=panel.height;
+        rig=Rig{};rig.origin.scale=panel.comfort.scale;rig.origin.eyeHeight=panel.comfort.height;
         rig.available=mask;
         panel.enter(stage,homeNext);panel.entries.clear();
         homeNext=false;firstPlay=true;cinema=false;departing=false;
@@ -59,6 +63,7 @@ struct Game {
         resetPressed=false;
         listener.sync(rig);
         if(!xr.begin(tracking)) {
+            board.motion={};board.blinkUntil=0;
             rig.disarm();shortcuts={};panel.lost();block=true;advance=centerScreen={};advancePressed=false;
             return xr.exiting?-1:0;
         }
@@ -85,15 +90,19 @@ struct Game {
         }
         if(wasPage!=panel.page || panel.changed || panel.buzz>=0 || (panel.open() && xr.frameNo==1))
             note("menu page=%d choice=%d frame=%d hand=%d snap=%.0f scale=%.2f height=%.2f story=%d lang=%s",
-                 int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.snap,panel.scale,panel.height,panel.story,panel.language.code());
+                 int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.comfort.snap,panel.comfort.scale,panel.comfort.height,panel.story,panel.language.code());
         if(panel.changed) {
             const auto change=panel.setting;
             const bool reset=change==Choice::Defaults;
             if(change==Choice::English || change==Choice::Portuguese)
                 note("preference language=%s",panel.language.code());
-            if(reset || change==Choice::Turn)note("preference turn=%.0f",panel.snap);
-            if(reset || change==Choice::Scale)note("preference scale=%.2f",panel.scale);
-            if(reset || change==Choice::Height)note("preference height=%.2f",panel.height);
+            if(reset || change==Choice::Turn)note("preference turn=%.0f",panel.comfort.snap);
+            if(reset || change==Choice::Scale)note("preference scale=%.2f",panel.comfort.scale);
+            if(reset || change==Choice::Height)note("preference height=%.2f",panel.comfort.height);
+            if(reset || change==Choice::Movement)note("preference teleport=%d",panel.comfort.teleport);
+            if(reset || change==Choice::Vignette)note("preference vignette=%d",panel.comfort.vignette);
+            if(reset || change==Choice::Speed)note("preference speed=%d",panel.comfort.speed);
+            if(reset || change==Choice::Direction)note("preference hand_relative=%d",panel.comfort.handRelative);
             if(reset || change==Choice::Story)note("preference story=%d",panel.story);
         }
         if(panel.buzz>=0)xr.vibrate(panel.buzz,.26f,.026f);
@@ -113,10 +122,12 @@ struct Game {
             board.showHint(tracking,notice,now+5200);
             notice=-1;
         }
-        rig.origin.scale=panel.scale;rig.origin.eyeHeight=panel.height;
+        rig.origin.scale=panel.comfort.scale;rig.origin.eyeHeight=panel.comfort.height;
         Tracking game=tracking;
         if(block)game.focused=false;
-        rig.update(game,base,gameDirection,pendingCenter,panel.snap);
+        rig.update(game,base,gameDirection,pendingCenter,panel.comfort);
+        board.motion.update(panel.comfort.vignette>0 && !block && !pendingCenter && now>=board.blinkUntil,
+                            base,xr.displayTime());
         pendingCenter=false;
         listener.sync(rig);
         if(rig.pad.tool!=rig.pad.previous) {
@@ -129,6 +140,7 @@ struct Game {
         }
         const auto event=shortcuts.update(tracking,!block && rig.pad.tool==Tool::None,now);
         if(event.reset || panel.checkpoint) {
+            rig.teleport={};board.motion={};
             resetPressed=true;
             note("checkpoint requested frame=%d",xr.frameNo);
             xr.vibrate(0,.44f,.06f);xr.vibrate(1,.44f,.06f);
@@ -201,7 +213,7 @@ extern "C" DWORD WINAPI SetGamepadVibration(DWORD i,XINPUT_VIBRATION*) {
 extern "C" int tb_start(lua_State* L) {
     if(!app) {
         app=std::make_unique<Game>();
-        note("TinyAndBigVR start scale=%.3f eyeHeight=%.3f snap=%.1f",app->panel.scale,app->panel.height,app->panel.snap);
+        note("TinyAndBigVR start scale=%.3f eyeHeight=%.3f snap=%.1f",app->panel.comfort.scale,app->panel.comfort.height,app->panel.comfort.snap);
     }
     app->enter(int(num(L,1)),int(num(L,2)));
     lua_pushnumber(L,1);return 1;
@@ -290,6 +302,32 @@ extern "C" int tb_aim(lua_State* L) {
         push(L,out.ray.p);push(L,out.ray.q.forward());return 6;
     });
 }
+extern "C" int tb_teleport(lua_State* L) {
+    return call(L,[&](Game& g) {
+        auto& r=g.rig;
+        if(!r.teleport.aiming || g.block || !r.tracked[0])return 0;
+        const Vec dir=r.aim[0].q.forward();
+        push(L,r.aim[0].p+dir*(.18f*r.origin.scale));push(L,dir);
+        return 6;
+    });
+}
+extern "C" int tb_landing(lua_State* L) {
+    return call(L,[&](Game& g) {
+        auto& t=g.rig.teleport;
+        if(!t.aiming || g.block)return 0;
+        const bool confirm=t.confirm;
+        const bool move=t.land(vectorAt(L,1),vectorAt(L,4),vectorAt(L,7),vectorAt(L,10),num(L,13)>0);
+        if(confirm) {
+            note("teleport frame=%d accepted=%d",g.xr.frameNo,move);
+            g.xr.vibrate(0,move?.42f:.16f,move?.065f:.035f);
+            if(move) {
+                g.board.motion={};g.board.blinkUntil=g.now+150;
+                g.board.speech.anchored=false;
+            }
+        }
+        lua_pushboolean(L,move);return 1;
+    });
+}
 extern "C" int tb_pointer(lua_State* L) {
     return call(L,[&](Game& g){
         int i=int(num(L,1));
@@ -362,7 +400,7 @@ extern "C" int tb_draw(lua_State* L) {
 extern "C" int tb_capture(lua_State* L) {
     return call(L,[&](Game& g){
         if(g.eye<0 || g.eye>1) throw std::logic_error("Captura fora da cena");
-        g.board.draw(g.panel,g.tracking,g.eye,g.cinema,g.rig.available,g.now);
+        g.board.draw(g.panel,g.tracking,g.eye,g.cinema,g.rig.available,g.now,g.rig.teleport);
         g.xr.submit(g.eye,g.rig.projection[g.eye].crop);
         ++g.captured;
         return 0;
@@ -391,7 +429,10 @@ extern "C" int tb_note(lua_State* L) {
 extern "C" int tb_stats(lua_State* L) {
     lua_pushnumber(L,app?app->xr.frameNo:0);
     lua_pushnumber(L,app?app->rendered:0);
-    return 2;
+    lua_pushnumber(L,app?app->now:0);
+    lua_pushnumber(L,app?app->board.motion.strength():0);
+    lua_pushnumber(L,app?std::hypot(app->rig.pad.moveX,app->rig.pad.moveY):0);
+    return 5;
 }
 extern "C" int tb_stop(lua_State*) {
     if(app) {

@@ -85,6 +85,16 @@ def compile_lua():
     return lib
 
 
+def test_teleport(lib):
+    # Reuse the pinned Lua sources. Only the lab needs a standalone interpreter.
+    names = "lua lauxlib lbaselib ldblib liolib lmathlib loslib lstrlib ltablib loadlib linit".split()
+    sources = [LUA / (name + ".c") for name in names]
+    runner = BUILD / "test_lua.exe"
+    if stale(runner, [*sources, lib, Path(__file__)]):
+        invoke("clang", "-O2", "-Wno-empty-body", *sources, lib, "-o", runner)
+    invoke(runner, ROOT / "tests/teleport.lua", ROOT / "lua/teleport.lua")
+
+
 def compile_cpp(source):
     path = BUILD / (source.stem + ".obj")
     if stale(path, [source, Path(__file__), *SRC.glob("*.hpp"), *source.parent.glob("*.hpp")]):
@@ -123,6 +133,7 @@ def build(lab=False):
         invoke(BUILD / 'panel_tests.exe')
         invoke(BUILD / 'math_tests.exe')
         invoke(BUILD / 'gestures.exe')
+        test_teleport(lib)
     print("Compilação concluída em", BUILD)
 
 

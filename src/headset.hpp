@@ -63,6 +63,7 @@ class Headset {
 public:
     bool recenter=false,exiting=false;
     int frameNo=0;
+    XrTime displayTime() const {return frame.predictedDisplayTime;}
     void init();
     bool begin(Tracking&);
     void submit(int,Crop);

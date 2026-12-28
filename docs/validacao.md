@@ -2,7 +2,9 @@
 
 ## Sem Steam, jogo ou headset
 
-O comando `python tests/test_isolation.py` cria dados fictícios em diretórios temporários e verifica o iniciador em cenários normais e de erro. Ele cobre duas sessões simultâneas, arquivos compartilhados, pastas redirecionadas, falhas na verificação dos saves, interrupção do processo filho e separação do perfil de simulação. Há verificações para o primeiro uso, quando a sessão VR ainda não criou um save local, para o comportamento da sala de diagnóstico sem um runtime ativo e para a separação das preferências entre headset e simulação.
+O comando `python scripts/build.py --lab` compila e testa a matemática dos controles, os botões, a navegação e o teleporte. O teste de Lua usa a mesma consulta de trajetória do mod em cenas artificiais com paredes, vigas, vãos, desníveis e bordas. Ele verifica a recusa de uma geometria inválida. O interpretador separado é compilado a partir da cópia local do Lua e só é usado no laboratório.
+
+O comando `python tests/test_isolation.py` cria dados fictícios em diretórios temporários e verifica o iniciador em cenários normais e de erro. Simula o cliente da Steam ausente, desconectado ou com um processo antigo no registro. Ele cobre duas sessões simultâneas, arquivos compartilhados, pastas redirecionadas, falhas na verificação dos saves, interrupção do processo filho e separação do perfil de simulação. Há verificações para o primeiro uso, quando a sessão VR ainda não criou um save local, para o comportamento da sala de diagnóstico sem um runtime ativo e para a separação das preferências entre headset e simulação.
 
 O comando `python tests/test_device.py` compila o projeto e executa os testes de matemática e de botões. Em seguida abre uma janela OpenGL oculta com a mesma sala de `Testar-Quest.cmd`. O runtime simulado fica restrito ao processo de teste. Esta etapa requer a GPU NVIDIA e as dependências de compilação, mas dispensa a instalação do jogo.
 
@@ -45,11 +47,15 @@ Com a Steam aberta, rode `python tests/verify_campaign.py`. Use `--case stages` 
 | --- | --- |
 | menu | Os dois gatilhos navegam, B volta, o painel de ajustes registra os valores, o cancelamento da saída funciona e o último desafio entra em pausa. |
 | language | O menu abre em inglês. A mão esquerda escolhe Português (Brasil), o tutorial mantém a escolha e o menu de pausa permite voltar ao inglês. Os dois olhos devem atualizar o título e o rodapé, sem alterar ajustes de conforto. |
+| comfort | O controle esquerdo aponta a 90° do olhar. A caminhada segue a mão. A vinheta aparece nas duas vistas assimétricas ao andar e some ao parar. Inclinar só a cabeça mantém as bordas livres. |
+| speed50, speed75 e speed100 | A mesma entrada de caminhada recebe cada limite. O teste compara o sinal enviado ao jogo e o deslocamento no tempo medido. |
+| teleport | No Penhasco, soltar o analógico cancela a mira. Duas confirmações em piso livre movem o personagem. Uma tentativa bloqueada entre elas mantém a posição. O teste confere os arcos, o escurecimento breve e a recuperação das duas vistas. |
+| comfort_pt | O menu em português ativa as quatro opções. Após cancelar a mira, restaurar os padrões recupera a caminhada original e mantém o idioma. |
 | pointer | O analógico e A escolhem a Ponte. O personagem anda, retorna ao checkpoint, recarrega a fase e retoma com B. |
 | journey | Nova campanha abre o filme e permite pular até a introdução do tutorial. |
 | film | O telão tem paralaxe, fica no lugar durante a inclinação e responde a X. A legenda espera A, desaparece na pausa e reaparece depois. Ao trocar o idioma durante uma fala, o botão muda de **Continue** para **Continuar** e o diálogo permanece no mesmo ponto. |
 | lesson | O personagem anda com o analógico até a mochila. O objeto sai do mundo e o rádio fala. |
-| stages | Uma sessão percorre as seis fases, os sete desafios e os dois filmes pelo menu. Em cada mapa jogável são verificadas as ferramentas disponíveis e a diferença entre as vistas. |
+| stages | Uma sessão percorre as seis fases, os sete desafios e os dois filmes pelo menu. Em cada mapa jogável são verificadas as ferramentas disponíveis e a diferença entre as vistas. O teste de geometria precisa encontrar ao menos um destino de teleporte em 12 direções no ponto de entrada, sem mover o personagem. |
 | campaign e retro | A cópia de teste recebe os eventos de saída dos mapas do grupo escolhido. São verificadas as transições até o epílogo ou a abertura e o tutorial. |
 | story | A abre a campanha pelo menu. O teste passa pelas seis introduções e duas cenas da arena final, verifica os créditos e confirma a volta ao menu sem uma segunda campanha. |
 | credits | O epílogo dispara as 59 falas e as 18 páginas em ordem. O teste confere pixels de texto em ambos os olhos e procura o menu inicial em pausa depois da última página. |
@@ -58,7 +64,7 @@ Somente o laboratório pode usar as rotinas de progressão acelerada. Elas adian
 
 ### Vídeos locais
 
-O comando `python tests/record.py --menu --size 1280` verifica e grava a troca de idioma, a navegação no menu e os 15 destinos. Os primeiros painéis aparecem em velocidade reduzida para dar tempo de ler. A gravação usa um olho e fica em `evidence`. Nenhuma imagem vai para o repositório.
+O comando `python tests/record.py --menu --size 1280` verifica e grava o teleporte, a vinheta, a troca de idioma, a navegação no menu e os 15 destinos. Os primeiros painéis aparecem em velocidade reduzida para dar tempo de ler. A gravação usa um olho e fica em `evidence`. Nenhuma imagem vai para o repositório.
 
 O comando `python tests/record.py` grava uma amostra local em MP4 a partir do olho esquerdo, sem áudio, usando FFmpeg e ffprobe no PATH. Requer a build de testes e espaço temporário para cerca de 5 GB em 1440 pixels. O vídeo é uma captura do jogo em execução com poses programadas. Na pirâmide, os três primeiros quadros ficam fora da gravação enquanto o céu carrega. A reprodução em uma tela plana não testa a percepção de profundidade no headset.
 
@@ -76,6 +82,8 @@ Se o iniciador for encerrado à força durante esse intervalo, a próxima execu�
 4. Use o gancho na metade superior e recue a mão. Faça um teste com B para prender o foguete e outro toque prolongado para ativá-lo. Verifique também o retorno háptico.
 5. Experimente o giro pelo analógico, a caminhada e o retorno ao checkpoint. Confira o áudio ao virar a cabeça. Toque em Y, ajuste o giro e abra outra fase. Na entrada do Interior, a visão deve ficar voltada para o salão.
 6. Confira **Settings → Language → Português (Brasil)**. No menu de pausa, entre em **Ajustes → Idioma** e confira a marca ao lado do português. Ao encerrar normalmente e abrir outra sessão, verifique se a escolha foi mantida. Para voltar ao inglês, escolha **English**.
-7. No menu inicial, abra **New campaign** (Nova campanha). Veja se o telão permanece no lugar, se X o reposiciona e se A avança as falas sinalizadas. Confira a volta ao controle em primeira pessoa e a aquisição das ferramentas. Use Y por 1,6 segundo para sair.
+7. No tutorial, abra **Settings → Comfort** (Ajustes → Conforto). Experimente as três velocidades. Escolha a direção pela mão esquerda e confira se olhar para o lado mantém o trajeto. Ative uma vinheta leve. Pare, incline a cabeça e confirme se a visão fica livre.
+8. Escolha **Movement → Teleport** (Movimento → Teleporte). Empurre o analógico esquerdo para a frente, aponte para o chão com a mão esquerda e solte o analógico sem apertar A. O personagem deve permanecer no lugar. Repita e aperte A sobre um círculo azul-claro. Confira se o escurecimento passa logo e se a direção do olhar é preservada. Teste o bloqueio ao mirar um vão. Volte para **Walk + Full** (Caminhada + Normal) antes dos saltos longos.
+9. No menu inicial, abra **New campaign** (Nova campanha). Veja se o telão permanece no lugar, se X o reposiciona e se A avança as falas sinalizadas. Confira a volta ao controle em primeira pessoa e a aquisição das ferramentas. Use Y por 1,6 segundo para sair.
 
 Ainda precisam de validação física a escala percebida, o conforto, a ergonomia, a latência, a qualidade do áudio e o desempenho sustentado no Quest. Em caso de falha, o arquivo mais útil é `local/runtime/TinyVR.log`. Os registros gerais da Steam e do jogo podem conter dados pessoais e ficam locais.

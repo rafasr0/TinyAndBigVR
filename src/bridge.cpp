@@ -1,6 +1,7 @@
 #include "headset.hpp"
 #include "visual.hpp"
 #include "audio.hpp"
+#include "gestures.hpp"
 #include <xinput.h>
 #include <memory>
 #include <string_view>
@@ -17,11 +18,12 @@ struct Game {
     Tracking tracking{};
     Rig rig{};
     int eye=-1;
-    bool began=false,latched=false,resetPressed=false,resetQueued=false;
+    Shortcuts shortcuts{};
+    bool began=false,latched=false,resetPressed=false;
     float farPlane=1100, snap=30;
     int captured=0, rendered=0;
     bool pendingCenter=false, quitting=false, failed=false;
-    ULONGLONG armedAt=GetTickCount64(),exitSince=0,resetSince=0;
+    ULONGLONG armedAt=GetTickCount64();
     Game() {
         rig.origin.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
         rig.origin.eyeHeight=config("TINYVR_HEIGHT",.35f,.1f,.9f);
@@ -38,7 +40,7 @@ struct Game {
         // this callback. Restore the last pose before waiting on OpenXR.
         listener.sync(rig);
         if(!xr.begin(tracking)) {
-            rig.disarm();exitSince=resetSince=0;
+            rig.disarm();shortcuts={};
             return xr.exiting?-1:0;
         }
         if(xr.recenter) {pendingCenter=true;xr.recenter=false;}
@@ -53,20 +55,13 @@ struct Game {
             note("frame=%d tool=%d ray=(%.3f %.3f %.3f)",xr.frameNo,int(rig.pad.tool),
                  rig.pad.ray.q.forward().x,rig.pad.ray.q.forward().y,rig.pad.ray.q.forward().z);
         }
-        if(rig.tracked[0] && rig.tracked[1] && tracking.hands[0].stickClick &&
-           tracking.hands[1].stickClick && rig.pad.tool==Tool::None) {
-            if(!resetSince)resetSince=GetTickCount64();
-            if(!resetQueued && GetTickCount64()-resetSince>700) {
-                resetPressed=resetQueued=true;
-                note("checkpoint requested frame=%d",xr.frameNo);
-                xr.vibrate(0,.44f,.06f);xr.vibrate(1,.44f,.06f);
-            }
-        } else {resetSince=0;resetQueued=false;}
-        if(tracking.hands[0].secondary && rig.tracked[0] && tracking.focused) {
-            if(!exitSince)exitSince=GetTickCount64();
-            else if(GetTickCount64()-exitSince>1600)quitting=true;
-        } else exitSince=0;
-        if(quitting) {xr.end();return -1;}
+        const auto event=shortcuts.update(tracking,rig.pad.tool==Tool::None,GetTickCount64());
+        if(event.reset) {
+            resetPressed=true;
+            note("checkpoint requested frame=%d",xr.frameNo);
+            xr.vibrate(0,.44f,.06f);xr.vibrate(1,.44f,.06f);
+        }
+        if(event.quit) {quitting=true;xr.end();return -1;}
         captured=0;eye=-1;
         return 1;
     }

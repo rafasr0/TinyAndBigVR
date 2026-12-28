@@ -15,10 +15,11 @@ class Transfer {
     PFNGLFRAMEBUFFERTEXTURE2DPROC attach{};
     PFNGLCHECKFRAMEBUFFERSTATUSPROC status{};
     PFNGLBLITFRAMEBUFFERPROC blit{};
+    PFNGLDELETERENDERBUFFERSPROC delRB{};
     HANDLE shared=nullptr;
     struct Surface {
         ComPtr<ID3D11Texture2D> texture;
-        GLuint name=0,fbo=0;
+        GLuint name=0,fbo=0,srgbFbo=0,srgbColor=0;
         int width=0,height=0;
         HANDLE resource=nullptr;
     } surface[2];
@@ -42,6 +43,9 @@ class Headset {
     XrSpace aimSpace[2]{},gripSpace[2]{};
     XrFrameState frame{XR_TYPE_FRAME_STATE};
     XrView views[2]{{XR_TYPE_VIEW},{XR_TYPE_VIEW}};
+    Pose trackingFromLocal{};
+    struct Change { XrTime time; Pose previousFromNew; bool known; };
+    std::vector<Change> changes;
     struct Target {
         XrSwapchain chain=XR_NULL_HANDLE;
         std::vector<XrSwapchainImageD3D11KHR> images;
@@ -51,7 +55,9 @@ class Headset {
     Transfer gpu;
     bool running=false,inFrame=false,drawable=false;
     XrPath path(const char*);
-    void actions();
+    void actions(bool touchPlus);
+    void reportProfiles();
+    void updateOrigin(Tracking&);
     void locateHands(Tracking&);
     void events();
 public:

@@ -1,7 +1,8 @@
 """Materialise the mod in a separate folder, never under the Steam tree."""
 from __future__ import annotations
 
-import argparse
+from contextlib import contextmanager
+import msvcrt
 from pathlib import Path
 import os
 import shutil
@@ -32,11 +33,44 @@ def source_folder():
     raise FileNotFoundError("Defina TINYVR_GAME com a pasta do jogo da Steam.")
 
 
+def private_path(path, *, directory=False):
+    # Refuse aliases even to another file *inside* the project, such as a
+    # backup under local/state. Windows junctions need a resolved path check.
+    if not path.is_relative_to(ROOT) or path.resolve() != path or path.is_symlink() or path.is_junction():
+        raise RuntimeError(f"Destino redirecionado. Operação cancelada em {path}")
+    if path.exists():
+        if directory:
+            if not path.is_dir():
+                raise RuntimeError(f"Esperava uma pasta em {path}")
+        elif not path.is_file() or path.stat().st_nlink != 1:
+            raise RuntimeError(f"Destino compartilhado ou inválido em {path}")
+    return path
+
+
+@contextmanager
+def reservation():
+    # Use the same lock in the launcher and standalone preparation command.
+    private_path(LOCAL, directory=True).mkdir(exist_ok=True)
+    with private_path(LOCAL / "session.lock").open("a+b") as file:
+        if not file.tell():
+            file.write(b"0")
+            file.flush()
+        file.seek(0)
+        try:
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise RuntimeError("Já existe uma sessão usando a cópia do mod.") from exc
+        try:
+            yield
+        finally:
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def safe_dest(path):
-    if not path.resolve().is_relative_to(RUNTIME.resolve()) or path.is_symlink():
+    if not path.is_relative_to(RUNTIME):
         raise RuntimeError("Destino fora da cópia autorizada.")
-    if path.exists() and path.is_file() and path.stat().st_nlink > 1:
-        raise RuntimeError("O destino é um link físico. Operação cancelada.")
+    private_path(path)
     path.parent.mkdir(exist_ok=True, parents=True)
     return path
 
@@ -118,4 +152,5 @@ def prepare():
 
 
 if __name__ == '__main__':
-    prepare()
+    with reservation():
+        prepare()

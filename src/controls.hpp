@@ -24,13 +24,15 @@ struct Rig {
     bool tracked[2]{};
     Projection projection[2];
     Output pad{};
-    bool recentered=false,turnReady=true,leftReady=false,rightReady=false;
+    bool centerReady=false,jumpReady=false,moveReady=false,turnReady=false;
+    bool leftReady=false,rightReady=false;
     Vec anchor{},lockedForward{},flatRight{},flatUp{};
     Pose localStart{},ropeStart{};
-    Vec lastFlat=FWD;
+    Vec localFlat=FWD;
 
     void disarm() {
         pad={};tracked[0]=tracked[1]=false;
+        centerReady=jumpReady=moveReady=false;
         leftReady=rightReady=turnReady=false;
     }
     void update(const Tracking& t,Vec base,Vec gameDirection,bool recenter,float snapDegrees) {
@@ -38,14 +40,24 @@ struct Rig {
         if(!t.valid){disarm();return;}
         const auto& left=t.hands[0];
         const auto& right=t.hands[1];
-        const bool resetButton=t.focused && left.tracked && left.primary;
-        if(!origin.ready || recenter || (resetButton && !recentered)) {
-            origin.reset(t,gameDirection);
+        if(!origin.ready || recenter) {
+            // After startup the gameplay camera may point at a tool's
+            // target. Keep the last world heading across a space reset.
+            Vec facing=origin.ready?origin.basis().rotate(localFlat):gameDirection;
+            origin.reset(t,facing);
+            localFlat=Quat::axis(Y,origin.localYaw).forward();
+            disarm();
+        } else if(t.focused && left.tracked && centerReady && left.primary) {
+            // X aligns the body with the eyes without rotating the scene.
+            origin.neutral=t.center();
             disarm();
         }
-        recentered=resetButton;
-        if(std::abs(right.stickX)<.35f) turnReady=true;
-        if(turnReady && t.focused && right.tracked && std::abs(right.stickX)>.75f && pad.tool==Tool::None) {
+        Vec forward=t.forward();forward.y=0;
+        if(forward.length()>.25f)localFlat=forward.unit();
+        centerReady=t.focused && left.tracked && !left.primary;
+        if(!t.focused || !right.tracked)turnReady=false;
+        else if(std::abs(right.stickX)<.35f)turnReady=true;
+        if(turnReady && std::abs(right.stickX)>.75f && pad.tool==Tool::None) {
             origin.snap(-std::copysign(rad(snapDegrees),right.stickX),t.center());
             turnReady=false;
         }
@@ -64,9 +76,13 @@ struct Rig {
             }
         }
         if(!t.focused){disarm();return;}
-        // Avoid immediately firing when a controller returns while squeezed.
-        if(!tracked[0])leftReady=false;
-        if(!tracked[1])rightReady=false;
+        // Re-arm each command only after seeing a neutral sample on a
+        // tracked controller. Lost poses may still report pressed buttons.
+        if(!tracked[0])leftReady=moveReady=false;
+        if(!tracked[1])rightReady=jumpReady=false;
+        float moveX=dead(left.stickX),moveY=dead(left.stickY);
+        if(tracked[0] && moveX==0 && moveY==0)moveReady=true;
+        if(tracked[1] && !right.primary)jumpReady=true;
         if(tracked[0] && left.trigger<.30f)leftReady=true;
         if(tracked[1] && right.trigger<.30f && !right.secondary)rightReady=true;
         Tool old=pad.tool;
@@ -93,8 +109,8 @@ struct Rig {
             if(old!=Tool::Laser) {
                 localStart=right.aim;
                 lockedForward=aim[1].q.forward();
-                flatRight=lockedForward.cross(Y).unit();
-                if(flatRight.length()<.5f)flatRight=aim[1].q.right();
+                // Match the up vector used by camera:lookAt in level.lua.
+                flatRight=lockedForward.cross(std::abs(lockedForward.y)>.9999?Z:Y).unit();
                 flatUp=flatRight.cross(lockedForward).unit();
                 anchor=aim[1].p-base;
             }
@@ -115,12 +131,11 @@ struct Rig {
         } else if(old!=Tool::None) {
             pad.hasRay=true;pad.ray=oldRay;
         }
-        pad.jump=right.tracked && right.primary;
-        Vec forward=origin.basis().rotate(t.forward());
-        forward.y=0;
-        if(forward.length()>.25f)lastFlat=forward.unit();
-        Vec walk=lastFlat*dead(left.stickY)+lastFlat.cross(Y)*dead(left.stickX);
-        if(!left.tracked)walk={};
+        pad.jump=jumpReady && right.primary;
+        // Keep the last stable heading in tracking space so a snap turn
+        // also changes movement while the user looks straight up or down.
+        Vec faceHead=origin.basis().rotate(localFlat);
+        Vec walk=moveReady ? faceHead*moveY+faceHead.cross(Y)*moveX : Vec{};
         gameDirection.y=0;
         Vec face=gameDirection.unit();
         float inv=1.f/std::max(1.f,walk.length());

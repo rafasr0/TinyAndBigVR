@@ -15,8 +15,15 @@ void Headset::init() {
     ci.applicationInfo.applicationVersion=1;
     ci.applicationInfo.engineVersion=332;
     ci.applicationInfo.apiVersion=XR_MAKE_VERSION(1,0,0);
-    const char* ext=XR_KHR_D3D11_ENABLE_EXTENSION_NAME;
-    ci.enabledExtensionCount=1;ci.enabledExtensionNames=&ext;
+    uint32_t count=0;
+    check(xrEnumerateInstanceExtensionProperties(nullptr,0,&count,nullptr),"xrEnumerateInstanceExtensionProperties");
+    std::vector<XrExtensionProperties> available(count,{XR_TYPE_EXTENSION_PROPERTIES});
+    check(xrEnumerateInstanceExtensionProperties(nullptr,count,&count,available.data()),"xrEnumerateInstanceExtensionProperties");
+    bool touchPlus=std::any_of(available.begin(),available.end(),[](const auto& ext){
+        return std::strcmp(ext.extensionName,XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME)==0;
+    });
+    const char* extensions[]={XR_KHR_D3D11_ENABLE_EXTENSION_NAME,XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME};
+    ci.enabledExtensionCount=touchPlus?2:1;ci.enabledExtensionNames=extensions;
     check(xrCreateInstance(&ci,&instance),"xrCreateInstance");
     XrInstanceProperties properties{XR_TYPE_INSTANCE_PROPERTIES};
     check(xrGetInstanceProperties(instance,&properties),"xrGetInstanceProperties");
@@ -46,8 +53,7 @@ void Headset::init() {
     ri.referenceSpaceType=XR_REFERENCE_SPACE_TYPE_LOCAL;
     ri.poseInReferenceSpace=identity;
     check(xrCreateReferenceSpace(session,&ri,&space),"xrCreateReferenceSpace");
-    actions();
-    uint32_t count=0;
+    actions(touchPlus);
     XrViewConfigurationView config[2]{{XR_TYPE_VIEW_CONFIGURATION_VIEW},{XR_TYPE_VIEW_CONFIGURATION_VIEW}};
     check(xrEnumerateViewConfigurationViews(instance,system,XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO,2,
                                             &count,config),"xrEnumerateViewConfigurationViews");
@@ -86,7 +92,20 @@ void Headset::events() {
         if(r==XR_EVENT_UNAVAILABLE) break;
         check(r,"xrPollEvent");
         if(data.type==XR_TYPE_EVENT_DATA_INSTANCE_LOSS_PENDING) {exiting=true;break;}
-        if(data.type==XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) recenter=true;
+        if(data.type==XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED) {
+            auto& e=reinterpret_cast<const XrEventDataInteractionProfileChanged&>(data);
+            if(e.session==session)reportProfiles();
+            continue;
+        }
+        if(data.type==XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+            auto& e=reinterpret_cast<const XrEventDataReferenceSpaceChangePending&>(data);
+            if(e.session!=session || e.referenceSpaceType!=XR_REFERENCE_SPACE_TYPE_LOCAL)continue;
+            Pose delta=e.poseValid?pose(e.poseInPreviousSpace):Pose{};
+            auto it=std::upper_bound(changes.begin(),changes.end(),e.changeTime,
+                [](XrTime t,const Change& c){return t<c.time;});
+            changes.insert(it,{e.changeTime,delta,e.poseValid && delta.valid()});
+            continue;
+        }
         if(data.type!=XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED)continue;
         auto& e=reinterpret_cast<const XrEventDataSessionStateChanged&>(data);
         if(e.session!=session)continue;
@@ -102,6 +121,26 @@ void Headset::events() {
             running=false;
         } else if(state==XR_SESSION_STATE_EXITING || state==XR_SESSION_STATE_LOSS_PENDING) {
             exiting=true;running=false;
+        }
+    }
+}
+
+void Headset::updateOrigin(Tracking& t) {
+    // Reference-space changes can arrive several frames early. Keep the
+    // gameplay poses continuous but submit the runtime's original view poses.
+    while(!changes.empty() && changes.front().time<=frame.predictedDisplayTime) {
+        const auto& change=changes.front();
+        if(change.known) trackingFromLocal=trackingFromLocal*change.previousFromNew;
+        else {trackingFromLocal={};recenter=true;}
+        note("LOCAL frame=%d known=%d",frameNo,int(change.known));
+        changes.erase(changes.begin());
+    }
+    for(int i=0;i<2;i++) {
+        t.eyes[i].pose=trackingFromLocal*t.eyes[i].pose;
+        auto& h=t.hands[i];
+        if(h.tracked) {
+            h.aim=trackingFromLocal*h.aim;
+            h.grip=trackingFromLocal*h.grip;
         }
     }
 }
@@ -136,6 +175,7 @@ bool Headset::begin(Tracking& t) {
     t.valid=true;
     t.focused=state==XR_SESSION_STATE_FOCUSED;
     if(t.focused) locateHands(t);
+    updateOrigin(t);
     drawable=true;
     return true;
 }
@@ -149,7 +189,9 @@ void Headset::submit(int i,Crop rect) {
     check(xrAcquireSwapchainImage(x.chain,&ai,&index),"xrAcquireSwapchainImage");
     XrSwapchainImageWaitInfo wi{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
     wi.timeout=XR_INFINITE_DURATION;
-    check(xrWaitSwapchainImage(x.chain,&wi),"xrWaitSwapchainImage");
+    XrResult waited;
+    do {waited=xrWaitSwapchainImage(x.chain,&wi);} while(waited==XR_TIMEOUT_EXPIRED);
+    check(waited,"xrWaitSwapchainImage");
     XrSwapchainImageReleaseInfo ri{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
     try {
         gpu.copy(i,rect,x.images.at(index).texture,true);
@@ -194,7 +236,8 @@ void Headset::stop() {
     if(instance)xrDestroyInstance(instance);
     instance=XR_NULL_HANDLE;session=XR_NULL_HANDLE;space=XR_NULL_HANDLE;actionSet=XR_NULL_HANDLE;
     gpu.shutdown();
-    running=false;
+    changes.clear();trackingFromLocal={};recenter=exiting=running=false;
+    state=XR_SESSION_STATE_UNKNOWN;
     note("OpenXR shutdown %d frames",frameNo);
 }
 }

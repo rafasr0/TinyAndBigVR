@@ -46,6 +46,7 @@ struct Pose {
     Vec p;
     Quat q;
     Vec point(Vec local) const { return p+q.rotate(local); }
+    Pose operator*(Pose child) const { return {point(child.p),q*child.q}; }
     bool valid() const { return p.finite() && q.valid(); }
 };
 
@@ -99,8 +100,14 @@ struct Origin {
     bool ready=false;
     void reset(const Tracking& t, Vec direction) {
         neutral=t.center();
-        localYaw=heading(t.forward());
-        worldYaw=heading(direction);
+        Vec flat=t.forward();flat.y=0;
+        // A vertical gaze has no reliable horizontal heading. The eye
+        // right vectors still define the horizon in this pose.
+        if(flat.length()<=.25f)
+            flat=Y.cross(t.eyes[0].pose.q.right()+t.eyes[1].pose.q.right());
+        localYaw=heading(flat);
+        direction.y=0;
+        worldYaw=direction.length()>.0001f?heading(direction):0.f;
         turn=0; ready=true;
     }
     Quat basis() const { return Quat::axis(Y,worldYaw-localYaw+turn); }

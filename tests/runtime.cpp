@@ -39,6 +39,25 @@ static Clock::time_point start;
 static std::unordered_set<int> shots;
 static std::filesystem::path folder;
 static std::ofstream logFile;
+// The device test announces an optional extension before xrCreateSession.
+// Keep the other scenarios on the baseline OpenXR 1.0 profile.
+static bool plusEnabled=false,profilePending=false;
+static XrPath plusProfile=XR_NULL_PATH;
+static int originEvent=0;
+static bool retried=false;
+bool deviceTest() {
+    const char* scene=std::getenv("TINYVR_SCENE");
+    return scene && !std::strcmp(scene,"device");
+}
+bool asymmetric(){return scenario=="tracking" || scenario=="device";}
+const Pose previousFromNew{{.28f,-.12f,.39f},Quat::axis(Y,.37f)};
+// Compute raw poses in the changed LOCAL reference space. The simulated
+// physical headset and both hands remain stationary across the transition.
+Pose runtimePose(Pose p) {
+    if(scenario!="device" || frame<21)return p;
+    Quat inv=previousFromNew.q.inverse();
+    return {inv.rotate(p.p-previousFromNew.p),inv*p.q};
+}
 
 template<class ...Args> void log(Args&&...args) {
     (logFile<<...<<args)<<'\n';
@@ -68,6 +87,7 @@ float arc(float a,float b,float x) {
 // Longer sequence for an eye-level desktop walkthrough. All interaction
 // still goes through OpenXR actions and the normal in-game controls.
 float trigger(int side) {
+    if(scenario=="device")return side?frame>=42 && frame<=52:frame>=29 && frame<=37;
     if(scenario=="tour")return side?frame>=300 && frame<396:frame>=600 && frame<839;
     if(scenario=="rope")return side==0 && frame>=38 && frame<326;
     if(scenario=="tug")return side==0 && frame>=38 && frame<258;
@@ -85,6 +105,10 @@ float aimedX(int side) {
     return scenario=="vertical"?0.f:sweep;
 }
 Pose head() {
+    if(scenario=="device") {
+        float t=smooth(64,80,frame);
+        return {{.135f*t,1.60f,0},Quat::axis(Z,-.16f*t)};
+    }
     if(scenario=="explore"){
         float lean=arc(20,246,frame);
         float sweep=arc(170,407,frame);
@@ -102,13 +126,20 @@ Pose head() {
                 Quat::axis(Y,yaw)*Quat::axis(X,pitch)*Quat::axis(Z,.037f*gaze-.32f*lean)};
     }
     float k=arc(10,74,frame);
-    if(scenario=="still" || scenario=="fall" || scenario=="walk" || scenario=="tug" || scenario=="turn")k=0;
+    if(scenario=="still" || scenario=="linear" || scenario=="fall" || scenario=="walk" || scenario=="tug" || scenario=="turn")k=0;
     if(scenario=="demo")k+=.68f*arc(90,177,frame)-.5f*arc(204,264,frame);
     return {{.145f*k,1.6f+.068f*k,-.09f*k},
             Quat::axis(Y,-.21f*k)*Quat::axis(X,.125f*k)*Quat::axis(Z,.09f*k)};
 }
 Pose tracked(int side,bool grip) {
     float sideSign=side?1.f:-1.f;
+    if(scenario=="device") {
+        Vec p{.24f*sideSign,1.32f,-.44f};
+        Vec d=Vec{.67f*sideSign,1.52f,-2.56f}-p;
+        Quat q=Quat::axis(Y,heading(d))*Quat::axis(X,std::atan2(d.y,std::hypot(d.x,d.z)));
+        // The origin of the physical grip is below the barrel.
+        return grip?Pose{p-q.up()*.055f,q*Quat::axis(X,-.60f)}:Pose{p,q};
+    }
     float pitch=.028f;
     if(scenario=="vertical" && side)pitch+=.29f*(smooth(84,118,frame)-smooth(147,202,frame));
     float yaw=side?-.504f:-.531f;
@@ -171,7 +202,7 @@ bool capture(Chain& s,int eye) {
     put<uint16_t>(out,1);put<uint16_t>(out,24);put<uint32_t>(out,0);put<uint32_t>(out,stride*s.h);
     for(int i=0;i<4;i++)put<int32_t>(out,0);
     std::vector<unsigned char> row(stride);
-    const int red=(d.Format==DXGI_FORMAT_B8G8R8A8_UNORM_SRGB?2:0);
+    const int red=(d.Format==DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || d.Format==DXGI_FORMAT_B8G8R8A8_UNORM)?2:0;
     int lo=255,hi=0;
     for(int y=0;y<s.h;y++){
         auto pix=static_cast<const unsigned char*>(map.pData)+y*map.RowPitch;
@@ -193,13 +224,26 @@ using namespace lab;
 extern "C" {
 XR_FN(xrEnumerateInstanceExtensionProperties)(const char* layer,uint32_t cap,uint32_t* count,XrExtensionProperties* out) {
     if(layer)return XR_ERROR_API_LAYER_NOT_PRESENT;
-    *count=1;
-    if(cap) {std::strcpy(out->extensionName,XR_KHR_D3D11_ENABLE_EXTENSION_NAME);out->extensionVersion=9;}
+    *count=deviceTest()?2:1;
+    if(!cap)return XR_SUCCESS;
+    if(cap<*count)return XR_ERROR_SIZE_INSUFFICIENT;
+    std::strcpy(out[0].extensionName,XR_KHR_D3D11_ENABLE_EXTENSION_NAME);out[0].extensionVersion=9;
+    if(*count==2) {
+        std::strcpy(out[1].extensionName,XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME);
+        out[1].extensionVersion=XR_META_touch_controller_plus_SPEC_VERSION;
+    }
     return XR_SUCCESS;
 }
 XR_FN(xrCreateInstance)(const XrInstanceCreateInfo* info,XrInstance* out) {
     if(!std::getenv("TINYVR_LAB"))return XR_ERROR_RUNTIME_FAILURE;
     if(std::strcmp(info->applicationInfo.applicationName,"TinyAndBigVR"))return XR_ERROR_RUNTIME_FAILURE;
+    plusEnabled=false;
+    for(uint32_t i=0;i<info->enabledExtensionCount;i++) {
+        if(!std::strcmp(info->enabledExtensionNames[i],XR_META_TOUCH_CONTROLLER_PLUS_EXTENSION_NAME)) {
+            if(!deviceTest())return XR_ERROR_EXTENSION_NOT_PRESENT;
+            plusEnabled=true;
+        }
+    }
     *out=instance;
     return XR_SUCCESS;
 }
@@ -247,6 +291,7 @@ XR_FN(xrCreateSession)(XrInstance,const XrSessionCreateInfo* info,XrSession* out
 XR_FN(xrBeginSession)(XrSession,const XrSessionBeginInfo*) {
     if(running)return XR_ERROR_SESSION_RUNNING;
     running=true;start=Clock::now();
+    profilePending=scenario=="device";
     events.push_back(XR_SESSION_STATE_SYNCHRONIZED);events.push_back(XR_SESSION_STATE_VISIBLE);
     events.push_back(XR_SESSION_STATE_FOCUSED);return XR_SUCCESS;
 }
@@ -262,6 +307,29 @@ XR_FN(xrDestroySession)(XrSession){
     return XR_SUCCESS;
 }
 XR_FN(xrPollEvent)(XrInstance,XrEventDataBuffer* out) {
+    if(profilePending && events.empty()) {
+        XrEventDataInteractionProfileChanged e{XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED};
+        e.session=session;profilePending=false;
+        std::memcpy(out,&e,sizeof e);
+        return XR_SUCCESS;
+    }
+    if(scenario=="device") {
+        constexpr int announce[]={3,9,17},effective[]={6,14,21};
+        if(originEvent<3 && frame==announce[originEvent]) {
+            int n=originEvent++;
+            XrEventDataReferenceSpaceChangePending e{XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING};
+            e.session=session;e.changeTime=timeNow()+(effective[n]-frame)*period;
+            e.referenceSpaceType=n?XR_REFERENCE_SPACE_TYPE_LOCAL:XR_REFERENCE_SPACE_TYPE_STAGE;
+            e.poseValid=n==2;
+            if(e.poseValid) {
+                auto p=previousFromNew.p;auto q=previousFromNew.q;
+                e.poseInPreviousSpace={{q.x,q.y,q.z,q.w},{p.x,p.y,p.z}};
+            }
+            log(n?"LOCAL":"STAGE"," pending frame=",frame," effective=",effective[n]," known=",e.poseValid);
+            std::memcpy(out,&e,sizeof e);
+            return XR_SUCCESS;
+        }
+    }
     if(events.empty())return XR_EVENT_UNAVAILABLE;
     XrEventDataSessionStateChanged e{XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED};
     e.session=session;e.state=events.front();e.time=timeNow();
@@ -279,7 +347,7 @@ XR_FN(xrEnumerateViewConfigurationViews)(XrInstance,XrSystemId,XrViewConfigurati
     uint32_t size=uint32_t(config("TINYVR_TEST_SIZE",768,256,2500));
     for(int i=0;i<2;++i){
         out[i].recommendedImageRectWidth=out[i].recommendedImageRectHeight=size;
-        if(scenario=="tracking")out[i].recommendedImageRectHeight=size*9/8;
+        if(asymmetric())out[i].recommendedImageRectHeight=size*9/8;
         out[i].maxImageRectWidth=out[i].maxImageRectHeight=4096;
         out[i].recommendedSwapchainSampleCount=out[i].maxSwapchainSampleCount=1;
     }
@@ -287,7 +355,8 @@ XR_FN(xrEnumerateViewConfigurationViews)(XrInstance,XrSystemId,XrViewConfigurati
 }
 XR_FN(xrEnumerateSwapchainFormats)(XrSession,uint32_t cap,uint32_t* n,int64_t* out){
     *n=1;
-    if(cap)*out=scenario=="tracking"?DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    if(cap)*out=scenario=="linear"?DXGI_FORMAT_B8G8R8A8_UNORM:
+        asymmetric()?DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     return XR_SUCCESS;
 }
 XR_FN(xrCreateSwapchain)(XrSession,const XrSwapchainCreateInfo* info,XrSwapchain* out){
@@ -319,6 +388,10 @@ XR_FN(xrAcquireSwapchainImage)(XrSwapchain c,const XrSwapchainImageAcquireInfo*,
 }
 XR_FN(xrWaitSwapchainImage)(XrSwapchain c,const XrSwapchainImageWaitInfo*){
     auto s=target(c);if(s->phase!=1)return invalid("wait without acquire");
+    if(scenario=="device" && frame==5 && s==swaps.front().get()){
+        if(!retried) {retried=true;log("timeout eye=0 frame=5");return XR_TIMEOUT_EXPIRED;}
+        log("retry eye=0 frame=5");
+    }
     s->phase=2;return XR_SUCCESS;
 }
 XR_FN(xrReleaseSwapchainImage)(XrSwapchain c,const XrSwapchainImageReleaseInfo*){
@@ -345,14 +418,14 @@ XR_FN(xrLocateViews)(XrSession,const XrViewLocateInfo* info,XrViewState* st,uint
     if(info->displayTime!=timeNow() || info->space!=local || cap<2)return invalid("locate views");
     *n=2;st->viewStateFlags=15;
     if(scenario=="loss" && frame>=46 && frame<=48)st->viewStateFlags=0;
-    Pose h=head();
+    Pose h=runtimePose(head());
     for(int i=0;i<2;i++){
         Vec p=h.point(X*(i?.032f:-.032f));auto q=h.q;
         out[i].pose={{q.x,q.y,q.z,q.w},{p.x,p.y,p.z}};
         // Use asymmetric lenses in the tracking test. Keep the test pair
         // symmetric for pixel-parallax measurements in the still test.
         out[i].fov={-.82f,.82f,.82f,-.82f};
-        if(scenario=="tracking")out[i].fov={i?-.76f:-.89f,i?.89f:.76f,.84f,-.79f};
+        if(asymmetric())out[i].fov={i?-.76f:-.89f,i?.89f:.76f,.84f,-.79f};
         current[i]=out[i];
     }
     return XR_SUCCESS;
@@ -435,9 +508,40 @@ XR_FN(xrCreateActionSpace)(XrSession,const XrActionSpaceCreateInfo* info,XrSpace
 }
 XR_FN(xrSuggestInteractionProfileBindings)(XrInstance,const XrInteractionProfileSuggestedBinding* b){
     log("profile ",paths[b->interactionProfile]," bindings=",b->countSuggestedBindings);
+    if(paths[b->interactionProfile]=="/interaction_profiles/meta/touch_controller_plus") {
+        if(!plusEnabled)return invalid("Touch Plus extension not enabled");
+        std::unordered_map<std::string,std::string> expected;
+        for(int side=0;side<2;side++) {
+            std::string p=side?"/user/hand/right/":"/user/hand/left/";
+            expected[p+"input/aim/pose"]="point";expected[p+"input/grip/pose"]="hold";
+            expected[p+"input/squeeze/value"]="squeeze";expected[p+"input/trigger/value"]="trigger";
+            expected[p+"input/thumbstick"]="stick";expected[p+"input/thumbstick/click"]="stickclick";
+            expected[p+(side?"input/a/click":"input/x/click")]="primary";
+            expected[p+(side?"input/b/click":"input/y/click")]="secondary";
+            expected[p+"output/haptic"]="vibrate";
+        }
+        for(uint32_t i=0;i<b->countSuggestedBindings;i++){
+            const auto& binding=b->suggestedBindings[i];
+            auto item=expected.find(paths[binding.binding]);
+            if(item==expected.end() || item->second!=actions[binding.action])return invalid("invalid Touch Plus binding");
+            expected.erase(item);
+        }
+        if(!expected.empty())return invalid("missing Touch Plus binding");
+        plusProfile=b->interactionProfile;
+    }
     return XR_SUCCESS;
 }
-XR_FN(xrAttachSessionActionSets)(XrSession,const XrSessionActionSetsAttachInfo*){return XR_SUCCESS;}
+XR_FN(xrAttachSessionActionSets)(XrSession,const XrSessionActionSetsAttachInfo*){
+    if(scenario=="device" && plusProfile==XR_NULL_PATH)return invalid("missing Touch Plus profile");
+    return XR_SUCCESS;
+}
+XR_FN(xrGetCurrentInteractionProfile)(XrSession,XrPath user,XrInteractionProfileState* out) {
+    auto path=paths.find(user);
+    if(path==paths.end())return XR_ERROR_PATH_INVALID;
+    if(path->second!="/user/hand/left" && path->second!="/user/hand/right")return XR_ERROR_PATH_UNSUPPORTED;
+    out->interactionProfile=plusProfile;
+    return XR_SUCCESS;
+}
 XR_FN(xrSyncActions)(XrSession,const XrActionsSyncInfo*){return XR_SUCCESS;}
 XR_FN(xrGetActionStatePose)(XrSession,const XrActionStateGetInfo*,XrActionStatePose* out){
     out->isActive=XR_TRUE;return XR_SUCCESS;
@@ -445,7 +549,7 @@ XR_FN(xrGetActionStatePose)(XrSession,const XrActionStateGetInfo*,XrActionStateP
 XR_FN(xrLocateSpace)(XrSpace s,XrSpace base,XrTime time,XrSpaceLocation* out){
     if(!spaces.contains(s) || base!=local || time!=timeNow())return invalid("action pose");
     auto item=spaces.at(s);
-    Pose p=tracked(item.hand,item.grip);
+    Pose p=runtimePose(tracked(item.hand,item.grip));
     out->locationFlags=(scenario=="loss" && item.hand==1 && frame>=23 && frame<33)?0:15;
     out->pose={{p.q.x,p.q.y,p.q.z,p.q.w},{p.p.x,p.p.y,p.p.z}};return XR_SUCCESS;
 }
@@ -461,6 +565,7 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
     bool rocket=scenario=="rocket"?((frame>=32 && frame<44) || (frame>=166 && frame<293)):
                 (scenario=="demo" && ((frame>=490 && frame<502) || (frame>=649 && frame<800)));
     if(scenario=="tour")rocket=(frame>=920 && frame<937) || (frame>=1060 && frame<1195);
+    if(scenario=="device")rocket=frame>=56 && frame<=63;
     auto& name=actions.at(info->action);
     out->currentState=i==1 && ((rocket && name=="secondary") ||
         (name=="primary" && scenario=="walk" && frame>148 && frame<162));
@@ -481,7 +586,16 @@ XR_FN(xrGetActionStateVector2f)(XrSession,const XrActionStateGetInfo* info,XrAct
     } else if(scenario=="turn" && frame>=18 && frame<43)out->currentState.x=1;
     return XR_SUCCESS;
 }
-XR_FN(xrApplyHapticFeedback)(XrSession,const XrHapticActionInfo*,const XrHapticBaseHeader*){++haptics;return XR_SUCCESS;}
+XR_FN(xrApplyHapticFeedback)(XrSession current,const XrHapticActionInfo* info,const XrHapticBaseHeader* raw){
+    if(current!=session || !info || !raw || raw->type!=XR_TYPE_HAPTIC_VIBRATION ||
+       !actions.contains(info->action) || actions.at(info->action)!="vibrate" ||
+       !paths.contains(info->subactionPath))return invalid("haptic action");
+    const auto* pulse=reinterpret_cast<const XrHapticVibration*>(raw);
+    if(!(pulse->amplitude>0 && pulse->amplitude<=1) || pulse->duration<1)
+        return invalid("haptic duration or amplitude");
+    log("pulse frame=",frame," hand=",hand(info->subactionPath)," duration=",pulse->duration);
+    ++haptics;return XR_SUCCESS;
+}
 XR_FN(xrStopHapticFeedback)(XrSession,const XrHapticActionInfo*){return XR_SUCCESS;}
 
 XR_FN(xrGetInstanceProcAddr)(XrInstance,const char* name,PFN_xrVoidFunction* out) {
@@ -523,6 +637,7 @@ XR_FN(xrGetInstanceProcAddr)(XrInstance,const char* name,PFN_xrVoidFunction* out
     FN(xrCreateActionSpace)
     FN(xrSuggestInteractionProfileBindings)
     FN(xrAttachSessionActionSets)
+    FN(xrGetCurrentInteractionProfile)
     FN(xrSyncActions)
     FN(xrGetActionStatePose)
     FN(xrLocateSpace)

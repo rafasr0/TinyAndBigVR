@@ -1,6 +1,6 @@
 #include "headset.hpp"
 namespace vr {
-void Headset::actions() {
+void Headset::actions(bool touchPlus) {
     handPaths[0]=path("/user/hand/left");handPaths[1]=path("/user/hand/right");
     XrActionSetCreateInfo set{XR_TYPE_ACTION_SET_CREATE_INFO};
     std::strcpy(set.actionSetName,"tools");
@@ -46,10 +46,12 @@ void Headset::actions() {
         note("Bindings %s %d",profile,int(result));
         return XR_SUCCEEDED(result);
     };
-    // Touch Plus uses the standard Touch mapping through OpenXR 1.0 runtimes.
+    // Keep the standard profiles for runtimes that emulate Touch or lack
+    // the optional Quest 3 extension. Both Touch profiles share these paths.
+    bool plus=touchPlus && suggest("/interaction_profiles/meta/touch_controller_plus",false);
     bool touch=suggest("/interaction_profiles/oculus/touch_controller",false);
     bool simple=suggest("/interaction_profiles/khr/simple_controller",true);
-    if(!touch && !simple)throw std::runtime_error("Nenhum perfil de controle aceito");
+    if(!plus && !touch && !simple)throw std::runtime_error("Nenhum perfil de controle aceito");
     for(int i=0;i<2;i++) {
         XrActionSpaceCreateInfo ai{XR_TYPE_ACTION_SPACE_CREATE_INFO};
         ai.poseInActionSpace=identity;ai.subactionPath=handPaths[i];
@@ -61,6 +63,21 @@ void Headset::actions() {
     XrSessionActionSetsAttachInfo info{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO};
     info.actionSets=&actionSet;info.countActionSets=1;
     check(xrAttachSessionActionSets(session,&info),"xrAttachSessionActionSets");
+}
+
+void Headset::reportProfiles() {
+    // Accepted binding suggestions alone do not identify the runtime's
+    // chosen profile. Pose and action state still determine availability.
+    for(int i=0;i<2;i++) {
+        XrInteractionProfileState profile{XR_TYPE_INTERACTION_PROFILE_STATE};
+        auto result=xrGetCurrentInteractionProfile(session,handPaths[i],&profile);
+        char name[XR_MAX_PATH_LENGTH]="none";
+        uint32_t count=0;
+        if(XR_SUCCEEDED(result) && profile.interactionProfile!=XR_NULL_PATH)
+            result=xrPathToString(instance,profile.interactionProfile,sizeof name,&count,name);
+        if(XR_SUCCEEDED(result))note("Active profile %s %s",i?"right":"left",name);
+        else note("Could not query profile for hand %d (%d)",i,int(result));
+    }
 }
 
 void Headset::locateHands(Tracking& t) {
@@ -116,6 +133,7 @@ void Headset::vibrate(int i,float amount,float seconds) {
     h.duration=std::max<XrDuration>(1000000,XrDuration(seconds*1.e9));
     XrHapticActionInfo info{XR_TYPE_HAPTIC_ACTION_INFO};
     info.action=vibration;info.subactionPath=handPaths[i];
-    xrApplyHapticFeedback(session,&info,reinterpret_cast<XrHapticBaseHeader*>(&h));
+    XrResult result=xrApplyHapticFeedback(session,&info,reinterpret_cast<XrHapticBaseHeader*>(&h));
+    if(result!=XR_SUCCESS)note("Haptic request failed hand=%d result=%d",i,int(result));
 }
 }

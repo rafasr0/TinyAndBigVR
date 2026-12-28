@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from build import build, sha
 from isolate import isolated_executable, STOCK_SHA, VR_SHA
 from prepare import source_folder
+from run import reservation
 
 
 def require(ok, message):
@@ -213,7 +214,8 @@ def main():
     args = parser.parse_args()
     stock = source_folder() / 'bin64/tinyandbig.exe'
     test_image_guard(stock)
-    build(lab=True)
+    with reservation():
+        build(lab=True)
     for case in (args.case or CASES):
         frames, shots = CASES[case]
         print('Testing', case, flush=True)

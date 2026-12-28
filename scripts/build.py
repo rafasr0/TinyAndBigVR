@@ -87,7 +87,7 @@ def compile_lua():
 
 def compile_cpp(source):
     path = BUILD / (source.stem + ".obj")
-    if stale(path, [source, Path(__file__), *SRC.glob("*.hpp")]):
+    if stale(path, [source, Path(__file__), *SRC.glob("*.hpp"), *source.parent.glob("*.hpp")]):
         invoke('clang++', '-c', '-std=c++20', '-O2', '-fno-strict-aliasing',
                '-ffunction-sections', '-fdata-sections', '-Wall', '-Wextra',
                '-Wno-missing-field-initializers', '-I' + str(LUA),
@@ -112,11 +112,15 @@ def build(lab=False):
     common = ['-ld3d11', '-ldxgi', '-ldxguid', '-lopengl32', '-lgdi32', '-luser32']
     link('TinyVRPad.dll', sorted(SRC.glob("*.cpp")), [SRC/'pad.def', lib, xr_lib, *common])
     link('check_xr.exe', [ROOT / 'scripts/check_xr.cpp'], [xr_lib, *common])
+    link('TestarQuest.exe', [ROOT / 'scripts/quest.cpp', SRC / 'actions.cpp', SRC / 'headset.cpp',
+                              SRC / 'transfer.cpp', SRC / 'visual.cpp'], [xr_lib, *common])
     shutil.copyfile(BIN / 'openxr_loader.dll', BUILD / 'openxr_loader.dll')
     if lab:
         link('TinyVRLab.dll', [ROOT/'tests/runtime.cpp'], common)
         link('math_tests.exe', [ROOT/'tests/math_tests.cpp'], [])
+        link('gestures.exe', [ROOT/'tests/gestures.cpp'], [])
         invoke(BUILD / 'math_tests.exe')
+        invoke(BUILD / 'gestures.exe')
     print("Compilação concluída em", BUILD)
 
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager, nullcontext
-import msvcrt
 from datetime import datetime
 import json
 import os
@@ -15,36 +14,33 @@ import winreg
 
 from build import ROOT, LOCAL, BUILD, BIN, build, sha
 from isolate import VR_SHA
-from prepare import RUNTIME, APP, LEVELS, copy, prepare, write
+from prepare import RUNTIME, APP, LEVELS, copy, prepare, private_path, reservation, write
 
 SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit')
 
 
-@contextmanager
-def reservation():
-    # Preparation rewrites the files of the practice copy. Serialize
-    # launches even if two shortcuts are opened at the same time.
-    LOCAL.mkdir(exist_ok=True)
-    with (LOCAL / "session.lock").open("a+b") as file:
-        if not file.tell():
-            file.write(b"0")
-            file.flush()
-        file.seek(0)
-        try:
-            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError as exc:
-            raise RuntimeError("Já existe uma sessão usando a cópia do mod.") from exc
-        try:
-            yield
-        finally:
-            file.seek(0)
-            msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
-
-
 def steam_profiles():
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
-        home = Path(winreg.QueryValueEx(key, "SteamPath")[0])
-    return {f: sha(f) for f in (home / "userdata").glob("*/205910/remote/*.save")}
+    # glob() can silently turn an inaccessible profile into an empty result.
+    # A new account may have no Tiny & Big directory yet, which is valid.
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            home = Path(winreg.QueryValueEx(key, "SteamPath")[0])
+        if not home.is_absolute():
+            raise ValueError("Pasta do cliente inválida.")
+        saves = {}
+        for user in (home / "userdata").iterdir():
+            if not user.is_dir():
+                continue
+            try:
+                entries = list((user / "205910/remote").iterdir())
+            except FileNotFoundError:
+                continue
+            for file in entries:
+                if file.suffix.lower() == ".save":
+                    saves[file] = sha(file)
+        return saves
+    except (OSError, ValueError, TypeError) as exc:
+        raise RuntimeError("Não foi possível conferir os saves da Steam. Confira se o cliente está aberto.") from exc
 
 
 def options(lab, size):
@@ -74,7 +70,7 @@ dof = false
 
 
 def lab_environment(args, out, env):
-    manifest = BUILD / 'lab.json'
+    manifest = private_path(BUILD / 'lab.json')
     data = {"file_format_version": "1.0.0", "runtime": {"library_path": str(BUILD / "TinyVRLab.dll")}}
     manifest.write_text(json.dumps(data), encoding="utf8")
     env.update(XR_RUNTIME_JSON=str(manifest), TINYVR_LAB="1", TINYVR_OUT=str(out),
@@ -84,7 +80,62 @@ def lab_environment(args, out, env):
     if args.validation:
         env.update(XR_API_LAYER_PATH=str(BIN / "api_layers"),
                    XR_ENABLE_API_LAYERS="XR_APILAYER_LUNARG_core_validation")
-    print("Simulação local com o jogo real. Saída em", out, flush=True)
+
+
+@contextmanager
+def simulation_save():
+    """Separate the engine's one local save slot from a player's VR session.
+
+    Called only while holding reservation(). On Windows rename refuses an
+    existing destination, keeping both files intact in case of a conflict.
+    Never move or write anything in the Steam installation or userdata.
+    """
+    slot = private_path(RUNTIME / "default.save")
+    parked = private_path(LOCAL / "practice.pending")
+    simulation = private_path(LOCAL / "profile/simulation.save")
+    original = slot.exists()
+    if original:
+        slot.rename(parked)
+    else:
+        # No practice file to mark an interrupted first run. Reserve the
+        # empty slot explicitly so a test save cannot be mistaken for one.
+        empty = private_path(LOCAL / "simulation.pending")
+        empty.touch(exist_ok=False)
+        marker = empty.stat()
+    try:
+        if simulation.exists():
+            simulation.rename(slot)
+        try:
+            yield
+        finally:
+            if private_path(slot).exists():
+                slot.rename(private_path(simulation))
+    finally:
+        if original:
+            private_path(parked).rename(private_path(slot))
+        elif not private_path(slot).exists():
+            current = private_path(empty).stat()
+            if current.st_ino == marker.st_ino and current.st_size == 0 and current.st_mtime_ns == marker.st_mtime_ns:
+                empty.unlink()
+
+
+def play(args, lab, env):
+    startup = subprocess.STARTUPINFO()
+    if args.lab:
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = 0
+    cmd = [str(APP), '--level=' + args.level, '--dialog=false', '--sleep=false']
+    with private_path(RUNTIME / "console.log").open('wb') as stdout:
+        with subprocess.Popen(cmd, env=env, cwd=RUNTIME, stdout=stdout, stderr=subprocess.STDOUT,
+                              startupinfo=startup) as process:
+            try:
+                return process.wait(timeout=args.timeout if lab else None)
+            except (subprocess.TimeoutExpired, KeyboardInterrupt):
+                if process.poll() is None:
+                    process.terminate()
+                process.wait()
+                print("Sessão interrompida.", flush=True)
+                return 30
 
 
 def run(args):
@@ -92,11 +143,17 @@ def run(args):
     env = dict(os.environ)
     for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT"):
         env.pop(k, None)
-    if args.build or not (BUILD / 'check_xr.exe').is_file() or (lab and not (BUILD / 'TinyVRLab.dll').is_file()):
+    required = ['check_xr.exe', 'openxr_loader.dll']
+    if not args.check:
+        required.append('TinyVRPad.dll')
+    if lab:
+        required.append('TinyVRLab.dll')
+    binaries = [private_path(BUILD / name) for name in required]
+    if args.build or not all(path.is_file() for path in binaries):
+        private_path(LOCAL / 'deps', directory=True)
         build(lab)
     if lab:
         out = ROOT / 'evidence' / (datetime.now().strftime("%Y%m%d-%H%M%S-%f-") + args.scene)
-        out.mkdir(parents=True)
         lab_environment(args, out, env)
     if args.scale is not None:
         env['TINYVR_SCALE'] = str(args.scale)
@@ -110,46 +167,45 @@ def run(args):
                            stderr=None if lab else subprocess.PIPE)
     if probe.returncode or args.check:
         return probe.returncode
+    # The engine writes this file itself, outside of prepare.write().
+    private_path(RUNTIME / 'default.save')
+    for marker in ('practice.pending', 'simulation.pending'):
+        if private_path(LOCAL / marker).exists():
+            raise RuntimeError(f'Sinal de sessão interrompida em local/{marker}. '
+                               'Consulte docs/validacao.md antes de iniciar.')
+    if lab:
+        state = private_path(LOCAL / "profile", directory=True)
+        private_path(out, directory=True).mkdir(parents=True)
+        print("Simulação local com o jogo real. Saída em", out, flush=True)
     prepare()
     if lab:
         copy(ROOT / 'tests/diagnostics.lua', RUNTIME / 'tinyvr/diagnostics.lua')
     options(lab, args.size)
-    before = steam_profiles()
     if sha(APP) != VR_SHA:
         raise RuntimeError("Cópia inesperada. Inicialização cancelada.")
     if lab:
-        state = LOCAL / "profile"
         state.mkdir(exist_ok=True)
         env.update(APPDATA=str(state), LOCALAPPDATA=str(state))
-    startup = subprocess.STARTUPINFO()
-    if args.lab:
-        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        startup.wShowWindow = 0
-    cmd = [str(APP), '--level=' + args.level, '--dialog=false', '--sleep=false']
     write("TinyVR.log", "")
     write("logfile.txt", "")
     print("Carregando a área de teste...", flush=True)
-    with (RUNTIME / "console.log").open('wb') as stdout:
-        with subprocess.Popen(cmd, env=env, cwd=RUNTIME, stdout=stdout, stderr=subprocess.STDOUT,
-                              startupinfo=startup) as process:
-            try:
-                result = process.wait(timeout=args.timeout if lab else None)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                if process.poll() is None:
-                    process.terminate()
-                process.wait()
-                print("Sessão interrompida.", flush=True)
-                result = 30
+    before = steam_profiles()
+    try:
+        with simulation_save() if lab else nullcontext():
+            result = play(args, lab, env)
+    finally:
+        # A launch error, missing renderer log or full capture drive must
+        # never prevent the save and external profile checks.
+        if before != steam_profiles():
+            raise RuntimeError("Houve alteração nos saves da Steam durante a sessão.")
+        log = (RUNTIME / 'logfile.txt').read_text(encoding='latin1')
+        if '[steamcomponent] Stored stats to Steam' in log or '[steamcomponent] Stored achievement to Steam' in log:
+            raise RuntimeError('O jogo registrou uma atualização do perfil externo. Confira o log da cópia.')
     path = RUNTIME / "TinyVR.log"
     status = path.read_text(encoding='utf8', errors='replace')
-    log = (RUNTIME / 'logfile.txt').read_text(encoding='latin1')
     if lab:
         shutil.copyfile(path, out / "TinyVR.log")
-    if before != steam_profiles():
-        raise RuntimeError("Houve alteração nos saves da Steam durante a sessão.")
     isolated = "[persistence] Steam Cloud disabled" in log
-    if '[steamcomponent] Stored stats to Steam' in log or '[steamcomponent] Stored achievement to Steam' in log:
-        raise RuntimeError('O jogo registrou uma atualização do perfil externo. Confira o log da cópia.')
     if lab:
         print("Saves Steam inalterados. Cópia com save local confirmado =", isolated)
     if not isolated or 'ERROR' in status or 'failed=1' in status or 'stereo=' not in status:
@@ -157,10 +213,11 @@ def run(args):
     if lab:
         if args.validation:
             console = (RUNTIME / "console.log").read_text(encoding='utf8', errors='replace')
-            records = [x for x in console.splitlines() if 'VUID-' in x]
+            records = [x for x in console.splitlines()
+                       if 'VUID-' in x or 'VALID_ERROR' in x or 'VALID_WARNING' in x]
             (out / 'validation.log').write_text('\n'.join(records), encoding='utf8')
-            if not any('VUID-CoreValidation-Initialize' in x for x in records) or any(
-                    'VALID_ERROR' in x or 'VALID_WARNING' in x for x in records):
+            if ('VUID-CoreValidation-Initialize' not in console or 'VUID-CoreValidation-Destroy' not in console
+                    or 'VALID_ERROR' in console or 'VALID_WARNING' in console):
                 print('Confira a validação em', out / 'validation.log')
                 result = result or 23
         runtime = out / "runtime.log"
@@ -209,7 +266,7 @@ def parse():
 if __name__ == '__main__':
     try:
         args = parse()
-        with nullcontext() if args.check else reservation():
+        with nullcontext() if args.check and not (args.build or args.lab or args.preview) else reservation():
             sys.exit(run(args))
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         print("Erro ao iniciar o TinyAndBigVR.", exc, file=sys.stderr)

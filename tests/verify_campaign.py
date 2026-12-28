@@ -32,9 +32,12 @@ class Case:
 
 CASES = {
     "menu": Case("menu", 420, 1408, (5, 13, 27, 54, 74, 89, 107, 130, 161, 194, 226, 264, 272, 283, 310, 345, 403)),
+    "language": Case("language", 355, 1536, (5, 29, 48, 73, 92, 111, 132, 167, 186, 206, 217, 234,
+                                            257, 277, 296, 324)),
     "pointer": Case("pointer", 530, 920, (4, 14, 23, 43, 48, 62, 121, 169, 218, 342, 380, 441, 478, 521)),
     "journey": Case("journey", 410, 1280, (12, 17, 28, 116, 132, 158, 189, 222, 291, 350, 400)),
-    "film": Case("film", 550, 1300, (20, 110, 155, 220, 266, 328, 375, 425, 485), "--level 01tutorial --story"),
+    "film": Case("film", 620, 1300, (20, 110, 155, 220, 266, 328, 375, 425, 485, 530, 570, 602),
+                 "--level 01tutorial --story"),
     "lesson": Case("lesson", 500, 936, (25, 110, 160, 190, 239, 290, 372, 465), "--level 01tutorial"),
     "stages": Case("stages", 2640, 896, tuple(n*176 + f for n in range(15) for f in (35, 100, 130, 170)),
                    "--level 01bcliff"),
@@ -79,6 +82,9 @@ def screen_bounds(eye):
 def check_film(folder, text):
     ordered(text, 'cinema=1', 'manual=1', 'Scape pause 01tutorial', 'Scape resume 01tutorial')
     require("advance frame" not in text and "cinema=0" not in text, "Unrequested dismissal")
+    ordered(text, "cinema centered frame=459", "Scape pause 01tutorial",
+            "preference language=pt-BR", "Scape resume 01tutorial")
+    require(text.count("speech frame=") == 1, "Replayed dialogue after a language switch")
     lefts = []
     for side in "LR":
         def bounds(f):
@@ -95,6 +101,14 @@ def check_film(folder, text):
         for f in (220, 266, 485):
             n = bright(image(folder, f, side), .17, .70, .85, .78)
             require(n < 10 if f == 266 else n > 80, f"Caption visibility at {side} {f}")
+        # Below the screen, only the Continue button should have changed.
+        before, after = image(folder, 485, side), image(folder, 602, side)
+        def differences(left, right):
+            return sum(before.rgb(x,y) != after.rgb(x,y)
+                       for x in range(int(before.w*left), int(before.w*right))
+                       for y in range(int(before.h*.70), int(before.h*.78)))
+        require(differences(.23, .65) == 0 and differences(.67, .83) > 60,
+                f"Caption or Continue button mismatch after language switch {side}")
     require(.008 < lefts[0]-lefts[1] < .015, "Missing movie parallax")
 
 
@@ -146,6 +160,27 @@ def verify(folder, name):
         require(" tool=" not in text, "Menu input leaked into a tool")
         for side in "LR":
             require(bright(image(folder, 13, side), .23, .33, .78, .70) > 3000, "Missing menu artwork")
+    elif name == "language":
+        ordered(text, "menu page=1 ", "lang=en", "menu page=8 ", "menu page=10 choice=0 ",
+                "preference language=pt-BR", "menu page=8 ", "menu page=1 ", "menu page=3 ",
+                "playing=01tutorial ", "lang=pt-BR", "Scape pause 01tutorial",
+                "menu page=8 ", "menu page=10 choice=1 ", "preference language=en",
+                "menu page=8 ", "menu page=2 ", "lang=en", "Scape resume 01tutorial")
+        require(text.count("preference ") == 2, "Unexpected change to VR preferences")
+        require(" tool=" not in text and "checkpoint requested" not in text, "Leaked language input")
+        for side in "LR":
+            # Compare only opaque panel areas, even when switching from the
+            # title backdrop to the tutorial. The first and last labels
+            # should be identical, as should the two Portuguese labels.
+            en, br, paused, back = (image(folder, frame, side) for frame in (48, 73, 234, 257))
+            for top, bottom, right in ((.354, .396, .48), (.68, .708, .58)):
+                def region(eye):
+                    return [eye.rgb(x,y) for x in range(int(eye.w*.27), int(eye.w*right), 2)
+                            for y in range(int(eye.h*top), int(eye.h*bottom), 2)]
+                first, second = region(en), region(br)
+                require(sum(a != b for a, b in zip(first, second)) > 150 and
+                        first == region(back) and second == region(paused),
+                        f"Language texture did not refresh in eye {side}")
     elif name == "pointer":
         ordered(text, "Scape change 01bcliff -> 02bridge", "Scape pause 02bridge",
                 "checkpoint requested frame=136", "Scape resume 02bridge",

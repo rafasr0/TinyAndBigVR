@@ -31,6 +31,7 @@ struct Game {
     Edge advance,centerScreen;
     bool advancePressed=false;
     Game() {
+        panel.language=Language::current();
         panel.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
         panel.height=config("TINYVR_HEIGHT",.35f,.1f,.9f);
         panel.snap=config("TINYVR_TURN",30.f,10.f,90.f);
@@ -83,11 +84,13 @@ struct Game {
             note("load from=%d to=%d frame=%d",panel.active,panel.target,xr.frameNo);
         }
         if(wasPage!=panel.page || panel.changed || panel.buzz>=0 || (panel.open() && xr.frameNo==1))
-            note("menu page=%d choice=%d frame=%d hand=%d snap=%.0f scale=%.2f height=%.2f story=%d",
-                 int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.snap,panel.scale,panel.height,panel.story);
+            note("menu page=%d choice=%d frame=%d hand=%d snap=%.0f scale=%.2f height=%.2f story=%d lang=%s",
+                 int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.snap,panel.scale,panel.height,panel.story,panel.language.code());
         if(panel.changed) {
             const auto change=panel.setting;
             const bool reset=change==Choice::Defaults;
+            if(change==Choice::English || change==Choice::Portuguese)
+                note("preference language=%s",panel.language.code());
             if(reset || change==Choice::Turn)note("preference turn=%.0f",panel.snap);
             if(reset || change==Choice::Scale)note("preference scale=%.2f",panel.scale);
             if(reset || change==Choice::Height)note("preference height=%.2f",panel.height);
@@ -104,7 +107,7 @@ struct Game {
             const auto& e=panel.entry(panel.active);
             if(e.group!=3)panel.last=panel.active;
             if(e.group==2 || panel.active==panel.first(1))notice=0;
-            note("playing=%s index=%d frame=%d",e.key.c_str(),panel.active,xr.frameNo);
+            note("playing=%s index=%d frame=%d lang=%s",e.key.c_str(),panel.active,xr.frameNo,panel.language.code());
         }
         if(notice>=0 && !block){
             board.showHint(tracking,notice,now+5200);
@@ -207,7 +210,8 @@ extern "C" int tb_entry(lua_State* L) {
     return call(L,[&](Game& g){
         const char* key=lua_tostring(L,1);
         if(!key)throw std::logic_error("Fase sem identificador");
-        g.panel.entries.push_back({key,wide(L,2),wide(L,3),wide(L,4),int(num(L,5)),int(num(L,6))});
+        g.panel.entries.push_back({key,{wide(L,2),wide(L,3),wide(L,4)},
+                                       {wide(L,7),wide(L,8),wide(L,9)},int(num(L,5)),int(num(L,6))});
         return 0;
     });
 }

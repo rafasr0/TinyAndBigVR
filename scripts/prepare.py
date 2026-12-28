@@ -97,13 +97,13 @@ def stereo_letters(source: bytes) -> bytes:
 """ + end + tail
 
 
-def prepare():
+def prepare(*, pt_br=False):
     src = source_folder()
     dest = RUNTIME.resolve()
     if dest != ROOT.resolve() / 'local/runtime' or dest.is_relative_to(src) or src.is_relative_to(dest):
         raise RuntimeError("A pasta local precisa ser independente da instalação.")
     image = isolated_executable((src / 'bin64/tinyandbig.exe').read_bytes())
-    print("Preparando cópia da build 514136 em", dest, flush=True)
+    print("Preparando cópia da build 514136 em" if pt_br else "Preparing a copy of build 514136 in", dest, flush=True)
     for f in (src / 'assets').rglob('*'):
         if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(src):
             copy(f, RUNTIME / f.relative_to(src), True)
@@ -126,7 +126,7 @@ def prepare():
         copy(BUILD / name, RUNTIME / 'bin64' / name)
     if sha(APP) != VR_SHA:
         raise RuntimeError("A cópia do mod não passou na verificação.")
-    print('Cópia pronta. Saves locais em', RUNTIME)
+    print("Cópia pronta. Saves locais em" if pt_br else "Ready. Local saves in", RUNTIME)
 
 
 if __name__ == '__main__':

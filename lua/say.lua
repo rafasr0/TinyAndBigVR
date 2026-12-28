@@ -2,12 +2,8 @@
 -- The player's installed script supplies the words and the delivery time.
 return function(who,words,_,duration,manual,readTime)
   require "utility.scenarios"
-  local buttons={
-    jump="A",move="left stick",use_laser="right trigger",use_rope="left trigger",
-    use_rocket="B",restart="both sticks",radio_skip="Y > Ajustes",
-    radio_play_stop="Y > Ajustes",inventory="Y"
-  }
-  words=tostring(words):gsub("<([%w_]+)>",buttons)
+  -- Keep button tags until the VR panel knows the current language.
+  words=tostring(words)
   words=words:gsub("%*+%[textures%.bubbleimages%.([%w_]+)%]%*+","%1")
   words=words:gsub("#blue ",""):gsub("[#%*]",""):gsub("%s+"," ")
   words=words:gsub("^%s+",""):gsub("%s+$","")

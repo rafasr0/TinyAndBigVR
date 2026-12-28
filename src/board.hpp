@@ -12,13 +12,14 @@ class Board {
     float captionRatio=0;
     int movieW=0,movieH=0,priorRow=-1,priorLevel=-1,priorMask=-1;
     Page priorPage=Page::Game;
+    Language priorLanguage{};
     Pose screen{},caption{};
     int message=0,priorMessage=-1;
     uint64_t hiddenAt=0;
     bool loading=false;
     void paintMenu(const Panel& panel);
-    void paintHint(const Entry& entry,int mask);
-    void paintCaption();
+    void paintHint(const StageText& entry,int mask,Language tr);
+    void paintCaption(Language tr);
 public:
     Caption speech;
     void anchorScreen(const Tracking& t){screen=horizon(t,2.7f,.07f);}

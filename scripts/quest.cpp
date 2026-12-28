@@ -21,7 +21,7 @@ struct Window {
     HWND handle{};
     HDC dc{};
     HGLRC context{};
-    void open(bool hidden) {
+    void open(bool hidden,Language tr) {
         WNDCLASSW type{};
         type.lpszClassName=L"TinyVRCheck";
         type.lpfnWndProc=messages;
@@ -32,7 +32,9 @@ struct Window {
         RECT bounds{0,0,1080,540};
         DWORD style=WS_OVERLAPPEDWINDOW;
         AdjustWindowRect(&bounds,style,FALSE);
-        handle=CreateWindowW(type.lpszClassName,L"TinyAndBigVR   /   Teste de controles   /   Esc para sair",
+        const auto title=tr(L"TinyAndBigVR   /   Controller check   /   Esc to quit",
+                            L"TinyAndBigVR   /   Teste de controles   /   Esc para sair");
+        handle=CreateWindowW(type.lpszClassName,title,
                              style,CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,
                              nullptr,nullptr,type.hInstance,nullptr);
         if(!handle || !(dc=GetDC(handle)))throw std::runtime_error("Janela indisponivel");
@@ -96,13 +98,14 @@ struct Session {
 };
 
 int run(bool lab) {
+    const auto tr=Language::current();
     Window window;
-    window.open(lab);
+    window.open(lab,tr);
     Buffer screen;screen.init();
     Session s;
     auto& xr=s.xr;
     xr.init();
-    range::Scene scene;
+    range::Scene scene{tr};
     Rig rig;
     // Coordinates in this room are metres. The game uses its own conversion.
     rig.origin.scale=1;
@@ -158,10 +161,13 @@ int run(bool lab) {
     note("diagnostic stereo=%d focused=%d both=%d skips=%d hands=%d%d tools=%d%d%d failed=%d",
          rendered,focused,both,skips,seen[0],seen[1],tools[0],tools[1],tools[2],failed);
     if(!lab){
-        std::printf("Pares enviados: %d | com foco: %d | com os dois controles: %d\n",rendered,focused,both);
-        std::printf("Laser: %s | Gancho: %s | Foguete: %s\n",
-                    tools[0]?"OK":"sem comando",tools[1]?"OK":"sem comando",tools[2]?"OK":"sem comando");
-        if(failed)std::puts("Confira o foco da janela e ligue os dois controles Touch.");
+        std::printf(tr("Pairs sent: %d | focused: %d | both controllers: %d\n",
+                       "Pares enviados: %d | com foco: %d | com os dois controles: %d\n"),rendered,focused,both);
+        const auto missing=tr("no input","sem comando");
+        std::printf(tr("Laser: %s | Hook: %s | Rocket: %s\n","Laser: %s | Gancho: %s | Foguete: %s\n"),
+                    tools[0]?"OK":missing,tools[1]?"OK":missing,tools[2]?"OK":missing);
+        if(failed)std::puts(tr("Focus the window and turn on both Touch controllers.",
+                               "Confira o foco da janela e ligue os dois controles Touch."));
     }
     return failed?2:0;
 }

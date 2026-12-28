@@ -18,7 +18,9 @@ import campaign
 import preferences
 from prepare import RUNTIME, APP, LEVELS, copy, prepare, private_path, reservation, write
 
-SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film', 'stages', 'ending', 'credits', 'lesson')
+SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug',
+          'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film',
+          'stages', 'ending', 'credits', 'lesson', 'language')
 
 
 def steam_profiles():
@@ -153,7 +155,7 @@ def play(args, lab, env):
                 if process.poll() is None:
                     process.terminate()
                 process.wait()
-                print("Sessão interrompida.", flush=True)
+                print("Sessão interrompida." if env.get("TINYVR_LANGUAGE") == "pt-BR" else "Session interrupted.", flush=True)
                 return 30
 
 
@@ -161,11 +163,12 @@ def run(args):
     lab = args.lab or args.preview
     env = dict(os.environ)
     for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU", "TINYVR_STORY",
-              "TINYVR_TIMELINE_TEST", "TINYVR_LAST", "TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN"):
+              "TINYVR_TIMELINE_TEST", "TINYVR_LANGUAGE", "TINYVR_LAST", "TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN"):
         env.pop(k, None)
     settings_path = LOCAL / "preferences.json"
-    if not lab and not args.check:
+    if not lab:
         saved = preferences.load(settings_path, env, args.menu)
+    pt_br = env.get("TINYVR_LANGUAGE") == "pt-BR"
     if args.level in campaign.RETRO:
         env["TINYVR_RETRO"] = args.level
     if args.menu:
@@ -206,7 +209,7 @@ def run(args):
         state = private_path(LOCAL / "profile", directory=True)
         private_path(out, directory=True).mkdir(parents=True)
         print("Simulação local com o jogo real. Saída em", out, flush=True)
-    prepare()
+    prepare(pt_br=pt_br)
     if lab:
         copy(ROOT / 'tests/diagnostics.lua', RUNTIME / 'tinyvr/diagnostics.lua')
     options(lab, args.size)
@@ -217,8 +220,12 @@ def run(args):
         env.update(APPDATA=str(state), LOCALAPPDATA=str(state))
     write("TinyVR.log", "")
     write("logfile.txt", "")
-    label = "Menu VR" if args.menu else campaign.AREAS[args.level].title
-    print("Carregando", label, flush=True)
+    if args.menu:
+        label = "Menu VR" if pt_br else "VR Menu"
+    else:
+        area = campaign.AREAS[args.level]
+        label = area.pt_br[0] if pt_br else area.title
+    print("Carregando" if pt_br else "Loading", label, flush=True)
     before = steam_profiles()
     try:
         with simulation_save() if lab else nullcontext():
@@ -264,11 +271,11 @@ def run(args):
         try:
             preferences.save(settings_path, saved, status)
         except OSError as exc:
-            print("Falha ao gravar as preferências de VR.", exc)
+            print("Falha ao gravar as preferências de VR." if pt_br else "Could not save VR preferences.", exc)
     if result:
-        print("Falha ao executar o mod.", hex(result & 0xffffffff))
+        print("Falha ao executar o mod." if pt_br else "The mod could not run.", hex(result & 0xffffffff))
         print(status[-1700:])
-        print("Detalhes em", path, "e", RUNTIME / "logfile.txt")
+        print("Detalhes em" if pt_br else "See", path, "e" if pt_br else "and", RUNTIME / "logfile.txt")
     return result
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import _winapi
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timedelta
 from io import StringIO
 import json
 import os
@@ -43,6 +44,10 @@ class Isolation(unittest.TestCase):
         self.probe = self.enterContext(patch.object(run.subprocess, "run"))
         self.probe.return_value.returncode = 0
         self.launch = self.enterContext(patch.object(run.subprocess, "Popen"))
+        # Unlike the game, two mocked sessions can finish in the same
+        # Windows clock tick. Give each launch a distinct capture path.
+        clock = self.enterContext(patch.object(run, "datetime"))
+        clock.now.side_effect = lambda: datetime(2026, 1, 1) + timedelta(seconds=self.launch.call_count)
         self.game = self.launch.return_value.__enter__.return_value
         self.game.wait.side_effect = self.finish
         self.log = "[persistence] Steam Cloud disabled"
@@ -93,15 +98,37 @@ class Isolation(unittest.TestCase):
         self.assertNotIn("TINYVR_STORY", self.launch.call_args.kwargs["env"])
         self.assertEqual(saved, prefs.read_bytes())
 
+    def test_language_is_opt_in_and_persists_across_launch_modes(self):
+        prefs = run.LOCAL / "preferences.json"
+        with patch.dict(os.environ, TINYVR_LANGUAGE="pt-BR"):
+            self.status = "stereo=1 failed=0\npreference language=pt-BR\n"
+            self.assertEqual(self.play("--menu"), 0)
+            self.assertIsNone(self.launch.call_args.kwargs["env"].get("TINYVR_LANGUAGE"))
+            self.assertEqual(json.loads(prefs.read_bytes()), {"language": "pt-BR"})
+            self.status = "stereo=1 failed=0\npreference language=en\n"
+            for mode in ("--lab", "--preview"):
+                self.assertEqual(self.play(mode, "--menu"), 0)
+                self.assertIsNone(self.launch.call_args.kwargs["env"].get("TINYVR_LANGUAGE"))
+            self.status = "stereo=1 failed=0\npreference language=es\n"
+            self.assertEqual(self.play(), 0)
+            self.assertEqual(self.launch.call_args.kwargs["env"]["TINYVR_LANGUAGE"], "pt-BR")
+            self.status = "stereo=1 failed=0\npreference language=pt-BR\npreference language=en\n"
+            self.assertEqual(self.play("--menu"), 0)
+            self.assertEqual(self.launch.call_args.kwargs["env"]["TINYVR_LANGUAGE"], "pt-BR")
+            self.assertEqual(json.loads(prefs.read_bytes()), {"language": "en"})
+            self.status = "stereo=1 failed=0\n"
+            self.assertEqual(self.play("--menu"), 0)
+            self.assertEqual(self.launch.call_args.kwargs["env"]["TINYVR_LANGUAGE"], "en")
+
     def test_invalid_preferences_and_failed_run(self):
         prefs = run.LOCAL / "preferences.json"
-        for data in (b'{', b'[]', b'{"last":"07outro","scale":1e8,"height":null,"story":true,"turn":"3"}'):
+        for data in (b'{', b'[]', b'{"last":"07outro","scale":1e8,"height":null,"story":true,"turn":"3","language":"pt"}'):
             prefs.write_bytes(data)
             self.status = "stereo=1 failed=1\nplaying=02bridge index=3 frame=14\npreference height=0.4\n"
             self.assertNotEqual(self.play("--menu"), 0)
             self.assertEqual(prefs.read_bytes(), data)
             env = self.launch.call_args.kwargs["env"]
-            for key in ("TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN", "TINYVR_STORY", "TINYVR_LAST"):
+            for key in ("TINYVR_SCALE", "TINYVR_HEIGHT", "TINYVR_TURN", "TINYVR_STORY", "TINYVR_LAST", "TINYVR_LANGUAGE"):
                 self.assertNotIn(key, env)
 
     def test_forced_endings_only_available_in_lab(self):
@@ -214,9 +241,20 @@ class Isolation(unittest.TestCase):
     def test_standalone_no_runtime_no_game_or_profile(self):
         self.probe.return_value.returncode = 2
         with patch.multiple(quest, ROOT=self.root, BUILD=run.BUILD):
+            with self.assertRaisesRegex(RuntimeError, "Quest connection"):
+                quest.launch()
+            self.assertEqual(self.probe.call_args.kwargs["env"]["TINYVR_LANGUAGE"], "en")
+            settings = run.LOCAL / "preferences.json"
+            data = b'{"language":"pt-BR","scale":0.75,"last":"01tutorial"}'
+            settings.write_bytes(data)
             with self.assertRaisesRegex(RuntimeError, "conexão do Quest"):
                 quest.launch()
-        self.probe.assert_called_once()
+            env = self.probe.call_args.kwargs["env"]
+            self.assertEqual(env["TINYVR_LANGUAGE"], "pt-BR")
+            self.assertNotIn("TINYVR_SCALE", env)
+            self.assertNotIn("TINYVR_LAST", env)
+            self.assertEqual(settings.read_bytes(), data)
+        self.assertEqual(self.probe.call_count, 2)
         self.prepare.assert_not_called()
         self.launch.assert_not_called()
         self.profiles.assert_not_called()

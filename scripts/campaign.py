@@ -22,25 +22,41 @@ class Area:
     title: str
     line1: str
     line2: str
+    pt_br: tuple[str, str, str]
     tools: int = 7  # laser, rope, rocket
 
 
 AREAS = {
-    '01tutorial': Area("Tutorial", "Ande até a mochila.", "A para pular.", 0),
-    '01bcliff': Area("Penhasco", "Corte a pedra clara", "à sua direita."),
-    '02bridge': Area("Ponte", "Olhe além da ponte.", "Encontre a travessia."),
-    '04pyramid': Area("Pirâmide", "Use o gancho para", "mover as pedras."),
-    '05inside': Area("Interior", "Explore o salão", "e abra as passagens."),
-    '06endfight': Area("Confronto final", "Observe o céu.", "Desvie das pedras."),
-    'retro02': Area("Primeiros saltos", "Ande e pule até", "alcançar a cueca.", 0),
-    'retro03': Area("Empurrão", "Caminhe contra", "os blocos móveis.", 0),
-    'retro04': Area("Gancho", "Prenda o gancho.", "Recue a mão.", 2),
-    'retro05': Area("Travessia", "Arraste os blocos", "com o gancho.", 2),
-    'retro07': Area("Laser", "Segure o gatilho,", "mova a mão e solte.", 3),
-    'retro08': Area("Corte e puxe", "Combine o laser", "e o gancho.", 3),
-    'retro09': Area("Foguete", "B fixa o foguete.", "Segure B para ativar."),
-    '00introcutscene': Area("Abertura", "A história começa", "no deserto.", 0),
-    '07outro': Area("Epílogo", "Desfecho da história", "e créditos.", 0),
+    '01tutorial': Area("Tutorial", "Walk to the backpack.", "Press A to jump.",
+                       ("Tutorial", "Ande até a mochila.", "A para pular."), 0),
+    '01bcliff': Area("Cliff", "Cut the pale rock", "on your right.",
+                     ("Penhasco", "Corte a pedra clara", "à sua direita.")),
+    '02bridge': Area("Bridge", "Look past the bridge.", "Find a way across.",
+                     ("Ponte", "Olhe além da ponte.", "Encontre a travessia.")),
+    '04pyramid': Area("Pyramid", "Use the hook", "to move the rocks.",
+                      ("Pirâmide", "Use o gancho para", "mover as pedras.")),
+    '05inside': Area("Inside the Pyramid", "Explore the hall", "and open the passages.",
+                     ("Interior", "Explore o salão", "e abra as passagens.")),
+    '06endfight': Area("Final Showdown", "Watch the sky.", "Dodge the rocks.",
+                       ("Confronto final", "Observe o céu.", "Desvie das pedras.")),
+    'retro02': Area("First Jumps", "Walk and jump", "to reach the pants.",
+                    ("Primeiros saltos", "Ande e pule até", "alcançar a cueca."), 0),
+    'retro03': Area("Push", "Walk against", "the movable blocks.",
+                    ("Empurrão", "Caminhe contra", "os blocos móveis."), 0),
+    'retro04': Area("Grappling Hook", "Attach the hook.", "Pull your hand back.",
+                    ("Gancho", "Prenda o gancho.", "Recue a mão."), 2),
+    'retro05': Area("Crossing", "Drag the blocks", "with the hook.",
+                    ("Travessia", "Arraste os blocos", "com o gancho."), 2),
+    'retro07': Area("Laser", "Hold the trigger,", "move and release.",
+                    ("Laser", "Segure o gatilho,", "mova a mão e solte."), 3),
+    'retro08': Area("Cut and Pull", "Use the laser", "and hook together.",
+                    ("Corte e puxe", "Combine o laser", "e o gancho."), 3),
+    'retro09': Area("Rocket", "Tap B to attach.", "Hold B for thrust.",
+                    ("Foguete", "B fixa o foguete.", "Segure B para ativar.")),
+    '00introcutscene': Area("Opening", "The story begins", "in the desert.",
+                            ("Abertura", "A história começa", "no deserto."), 0),
+    '07outro': Area("Epilogue", "The story ends", "with the credits.",
+                    ("Epílogo", "Desfecho da história", "e créditos."), 0),
 }
 LEVELS = tuple(AREAS)
 CAMPAIGN, RETRO, FILMS = LEVELS[:6], LEVELS[6:13], LEVELS[13:]
@@ -193,7 +209,7 @@ def catalog():
     rows = []
     for key, area in AREAS.items():
         kind = 1 if key in CAMPAIGN else 2 if key in RETRO else 3
-        fields = (key, area.title, area.line1, area.line2, area.tools, kind)
+        fields = (key, area.title, area.line1, area.line2, area.tools, kind, *area.pt_br)
         rows.append("  {" + ",".join(json.dumps(v, ensure_ascii=False) for v in fields) + "}")
     return ("return {\n" + ",\n".join(rows) + "\n}\n").encode('utf8')
 

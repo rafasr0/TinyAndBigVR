@@ -1,4 +1,5 @@
 """Contracts for the local data adapter. No game launch or Steam required."""
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -24,6 +25,19 @@ class Catalog(unittest.TestCase):
             campaign.stage('../../foreign')
         with self.assertRaises(ValueError):
             campaign.number('retro06')
+
+    def test_bilingual_stage_catalog(self):
+        rows = [json.loads('[' + line.strip().rstrip(',')[1:-1] + ']')
+                for line in campaign.catalog().decode('utf8').splitlines()[1:-1]]
+        self.assertEqual([row[0] for row in rows], list(campaign.LEVELS))
+        for key, title, first, second, mask, group, br_title, br_first, br_second in rows:
+            area = campaign.AREAS[key]
+            self.assertEqual((br_title, br_first, br_second), area.pt_br)
+            self.assertEqual((title, first, second), (area.title, area.line1, area.line2))
+            self.assertEqual(mask, area.tools)
+            self.assertEqual(group, 1 if key in campaign.CAMPAIGN else 2 if key in campaign.RETRO else 3)
+            self.assertTrue(all((title, first, second, br_title, br_first, br_second)))
+        self.assertEqual((rows[1][1], rows[1][6]), ("Cliff", "Penhasco"))
 
     def test_dialogue_boundaries(self):
         args = b'("tiny", "Hello (again)", 1, 2, false, 3)'

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 
+import preferences
 from build import ROOT, BUILD, BIN, build
 from prepare import private_path, reservation
 
@@ -18,12 +19,17 @@ def launch(*, lab=None, size=1536, frames=80, shots=()):
     env = {k:v for k,v in os.environ.items() if not k.startswith('TINYVR_')}
     for name in ('check_xr.exe', 'TestarQuest.exe', 'openxr_loader.dll'):
         private_path(BUILD / name)
+    pt_br = False
     if lab is None:
+        language = preferences.read(ROOT / "local/preferences.json").get("language", "en")
+        env["TINYVR_LANGUAGE"] = language
+        pt_br = language == "pt-BR"
         # The customer's runtime is the only one used by the shortcut.
         result = subprocess.run([BUILD/'check_xr.exe'], cwd=BUILD, env=env,
                                 stderr=subprocess.PIPE)
         if result.returncode:
-            raise RuntimeError('Verifique a conexão do Quest e repita o teste.')
+            raise RuntimeError("Verifique a conexão do Quest e repita o teste." if pt_br
+                               else "Check your Quest connection and try again.")
     parent = private_path(ROOT / 'evidence' / 'quest', directory=True)
     name = lab or 'headset'
     out = parent / (datetime.now().strftime('%Y%m%d-%H%M%S-%f-') + name)
@@ -38,10 +44,13 @@ def launch(*, lab=None, size=1536, frames=80, shots=()):
                    TINYVR_SCENE=lab, TINYVR_FRAMES=str(frames), TINYVR_SHOTS=','.join(map(str,shots)),
                    XR_API_LAYER_PATH=str(BIN/'api_layers'),
                    XR_ENABLE_API_LAYERS='XR_APILAYER_LUNARG_core_validation')
-    else:
+    elif pt_br:
         print('Aponte os controles e teste os gatilhos. B testa o foguete. X centraliza.\n'
               'Para sair, segure Y por 1,6 segundo ou pressione Esc no teclado.', flush=True)
-    print('Diagnóstico em', out, flush=True)
+    else:
+        print("Point the controllers and try both triggers. B tests the rocket. X recenters.\n"
+              "Hold Y for 1.6 seconds or press Esc on the keyboard to quit.", flush=True)
+    print('Diagnóstico em' if pt_br else 'Diagnostic files in', out, flush=True)
     proc = subprocess.run([BUILD/'TestarQuest.exe'], cwd=out, env=env, timeout=90 if lab else 215,
                           stdout=subprocess.PIPE if lab else None, stderr=subprocess.STDOUT)
     if lab:
@@ -61,11 +70,13 @@ def launch(*, lab=None, size=1536, frames=80, shots=()):
                 profiles[hand] = profile.rsplit('/', 1)[-1]
         for hand, label in [('left', 'esquerdo'), ('right', 'direito')]:
             if hand in profiles:
-                print(f'Perfil do controle {label}  {profiles[hand]}')
+                title = f"Perfil do controle {label}" if pt_br else f"{hand.capitalize()} controller profile"
+                print(title, profiles[hand])
     if proc.returncode:
         if path.is_file():
             print(path.read_text(encoding='utf8',errors='replace')[-1250:])
-        raise RuntimeError(f'Diagnóstico incompleto (código {proc.returncode}).')
+        raise RuntimeError(f"Diagnóstico incompleto (código {proc.returncode})." if pt_br
+                           else f"Controller check incomplete (code {proc.returncode}).")
     return out
 
 
@@ -81,5 +92,5 @@ if __name__ == '__main__':
                 build()
             launch(size=args.size)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as e:
-        print('Teste do Quest interrompido.', e, file=sys.stderr)
+        print(e, file=sys.stderr)
         sys.exit(1)

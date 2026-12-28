@@ -19,8 +19,8 @@ Os testes com o jogo instalado usam poses simuladas de cabeça e controles. Cobr
 
 O mod usa o runtime OpenXR ativo no Windows com Direct3D 11. O Virtual Desktop é a conexão com o PC. O nome do runtime aparece ao abrir **Verificar-OpenXR.cmd**, sem precisar escolher VDXR ou SteamVR no mod. O script preserva a configuração atual. A compatibilidade de cada runtime com esta versão ainda depende de teste no headset.
 
-- Se aparecer `Nenhum runtime OpenXR disponivel`, conecte o Quest no Virtual Desktop e confira a opção de OpenXR no Streamer. Se já usa SteamVR, abra-o antes de repetir a verificação.
-- Se o nome do runtime aparecer junto de `Sem headset pronto`, confira se a sessão do headset está conectada ao PC.
+- Se aparecer `No OpenXR runtime available` ou `Nenhum runtime OpenXR disponivel`, conecte o Quest no Virtual Desktop e confira a opção de OpenXR no Streamer. Se já usa SteamVR, abra-o antes de repetir a verificação.
+- Se o nome do runtime aparecer junto de `Headset not ready` ou `Sem headset pronto`, confira se a sessão do headset está conectada ao PC.
 - Se a verificação passar, experimente a ponte para observar a escala ou o penhasco para testar as ferramentas.
 
 A sala de teste usa a mesma renderização das ferramentas e o mesmo envio de imagens do mod. Os alvos indicam a direção da mira. A confirmação no painel registra a entrada do controle, independentemente de onde o usuário apontou. A física dos objetos pertence ao jogo. A sala fecha automaticamente após três minutos de teste e deixa um relatório em `evidence/quest`. O teste não mede a altura física do usuário.
@@ -29,11 +29,15 @@ Para uma demonstração automática no monitor, use **Previa.cmd** com a Steam a
 
 ## Menu em VR
 
-- **Nova campanha** exibe a abertura e leva ao tutorial. A mochila fica à frente. As ferramentas aparecem conforme o personagem as encontra.
-- **Fases** abre Tutorial, Penhasco, Ponte, Pirâmide, Interior ou Confronto final. **Desafios retrô** leva às sete salas de treino, cada uma com seu conjunto de ferramentas. A seleção direta começa com uma entrada curta. Para ver as introduções, ative **Aberturas** em **Ajustes**.
-- **Cenas** exibe a abertura ou o epílogo. A câmera do jogo se move dentro de uma tela fixa no espaço. X reposiciona a tela. As legendas usam o texto em inglês da instalação e indicam **A** quando a cena espera confirmação. O epílogo mostra as 18 páginas de créditos e volta ao menu.
+O mod inicia em inglês. No menu inicial ou durante a pausa, abra **Settings → Language → Português (Brasil)**. A marca de seleção mostra o idioma ativo. Para voltar ao inglês, escolha **Ajustes → Idioma → English**. Use **B** para voltar uma tela ou **Y** para retomar a partida.
+
+A troca vale na hora para menus, nomes de fases, dicas, comandos e botões das legendas. A tradução brasileira é do mod. O texto dos diálogos, as cenas e os créditos originais continuam em inglês. Ao sair normalmente pelo headset, o idioma fica salvo em `local/preferences.json` e passa a valer também nos atalhos de fase, na verificação OpenXR e na sala de teste. Restaurar os ajustes de conforto preserva o idioma. As simulações iniciam em inglês e não gravam preferências.
+
+- **New campaign** (Nova campanha) exibe a abertura e leva ao tutorial. A mochila fica à frente. As ferramentas aparecem conforme o personagem as encontra.
+- **Levels** (Fases) abre Tutorial, Penhasco, Ponte, Pirâmide, Interior ou Confronto final. **Retro challenges** (Desafios retrô) leva às sete salas de treino, cada uma com seu conjunto de ferramentas. A seleção direta começa com uma entrada curta. Para ver as introduções, ative **Settings → Level intros** (Ajustes → Aberturas).
+- **Cutscenes** (Cenas) exibe a abertura ou o epílogo. A câmera do jogo se move dentro de uma tela fixa no espaço. X reposiciona a tela. As legendas usam o texto em inglês da instalação e indicam **A** quando a cena espera confirmação. O epílogo mostra as 18 páginas de créditos e volta ao menu.
 - Toque em **Y** para pausar. O cenário para enquanto a cabeça e os controles continuam rastreados. No painel, **B** volta e **Y** retoma. É possível voltar ao checkpoint, recomeçar uma fase, escolher outro destino e consultar os controles. Na abertura e no epílogo, o painel oferece pular e rever a cena.
-- **Ajustes** inclui giro, escala e altura dos olhos. Durante o jogo também oferece rádio e troca de música. Os ajustes de conforto, a opção de aberturas e a última fase jogada ficam em `local/preferences.json` após encerrar uma sessão de headset normalmente. **Repetir última fase** recomeça a fase. Os atalhos diretos mantêm a entrada curta e a simulação usa preferências separadas.
+- **Settings** (Ajustes) inclui giro, escala e altura dos olhos. Durante o jogo também oferece rádio e troca de música. Os ajustes de conforto, a opção de aberturas e a última fase jogada ficam em `local/preferences.json` após encerrar uma sessão de headset normalmente. **Replay last level** (Repetir última fase) recomeça a fase. Os atalhos diretos mantêm a entrada curta.
 
 ## Controles Touch
 

@@ -1,18 +1,22 @@
 #pragma once
 #include "space.hpp"
+#include "language.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
 #include <stdexcept>
 
 namespace vr {
-enum class Page { Game, Home, Pause, Campaign, Retro, Films, Help, Tools, Settings, Confirm };
+enum class Page { Game, Home, Pause, Campaign, Retro, Films, Help, Tools, Settings, Confirm, Language };
 enum class Choice { Stage, New, Resume, Checkpoint, Restart, Campaign, Retro, Films,
                     Controls, Tools, Settings, Home, Turn, Scale, Height, Story, Defaults,
-                    Close, Confirm, Back, Skip, Replay, Radio, NextSong };
+                    Close, Confirm, Back, Skip, Replay, Radio, NextSong, Languages, English, Portuguese };
+struct StageText {
+    std::wstring title, line1, line2;
+};
 struct Entry {
     std::string key;
-    std::wstring title, line1, line2;
+    StageText en,ptBR;
     int tools=0,group=0;
 };
 struct Row {
@@ -58,6 +62,7 @@ struct Panel {
         bool visible=false;
         Vec point{};
     };
+    Language language{};
     std::vector<Entry> entries;
     std::vector<Row> rows;
     Page page=Page::Game,parent=Page::Home;
@@ -76,11 +81,18 @@ struct Panel {
     static constexpr float distance=2.f,drop=.10f;
     static constexpr float u(float x) {return (x-600)/500.f;}
     static constexpr float v(float y) {return (400-y)/500.f;}
-    static constexpr float rowY(int i) {return 191.f+i*72.f;}
+    // In a playable level, Settings also includes both radio commands.
+    int rowY(int i) const {return rows.size()>8?186+i*63:191+i*72;}
+    int rowHalf() const {return rows.size()>8?28:32;}
     static constexpr float rowLeft=52,rowRight=641;
+    static constexpr int languageRow=4;
     bool open() const {return page!=Page::Game;}
     bool valid(int number) const {return number>0 && number<=int(entries.size());}
     const Entry& entry(int number) const {return entries.at(number-1);}
+    const StageText& stageText(int number) const {
+        const auto& e=entry(number);
+        return language.ptBR?e.ptBR:e.en;
+    }
     int first(int group) const {
         for(int i=1;i<=int(entries.size());i++)if(entry(i).group==group)return i;
         throw std::logic_error("Catalogo de fases incompleto");
@@ -106,62 +118,69 @@ struct Panel {
         if(page==Page::Home){if(hasGame)show(Page::Pause);}
         else if(page==Page::Pause)show(Page::Game);
         else if(page==Page::Tools)show(Page::Help);
+        else if(page==Page::Language)show(Page::Settings,languageRow);
         else show(parent);
     }
-    static std::wstring decimal(float val) {
+    std::wstring decimal(float val) const {
         int n=int(std::lround(val*100));
-        return std::to_wstring(n/100)+L","+(n%100<10?L"0":L"")+std::to_wstring(n%100);
+        return std::to_wstring(n/100)+language(L".",L",")+(n%100<10?L"0":L"")+std::to_wstring(n%100);
     }
     void fill() {
+        const auto tr=language;
         rows.clear();
         auto add=[&](std::wstring text,Choice code,int number=0){rows.push_back({std::move(text),code,number});};
         auto group=[&](int type){
-            for(int i=1;i<=int(entries.size());i++)if(entry(i).group==type)add(entry(i).title,Choice::Stage,i);
+            for(int i=1;i<=int(entries.size());i++)if(entry(i).group==type)add(stageText(i).title,Choice::Stage,i);
         };
         switch(page) {
         case Page::Game:return;
         case Page::Home:
-            if(hasGame)add(L"Voltar ao jogo",Choice::Resume);
-            else if(valid(last) && entry(last).group!=3)add(L"Repetir última fase",Choice::Replay,last);
-            add(L"Nova campanha",Choice::New,first(3));
-            add(L"Fases",Choice::Campaign);
-            add(L"Desafios retrô",Choice::Retro);
-            add(L"Cenas",Choice::Films);
-            add(L"Controles",Choice::Controls);
-            add(L"Ajustes",Choice::Settings);
-            add(L"Sair",Choice::Close);
+            if(hasGame)add(tr(L"Resume",L"Voltar ao jogo"),Choice::Resume);
+            else if(valid(last) && entry(last).group!=3)add(tr(L"Replay last level",L"Repetir última fase"),Choice::Replay,last);
+            add(tr(L"New campaign",L"Nova campanha"),Choice::New,first(3));
+            add(tr(L"Levels",L"Fases"),Choice::Campaign);
+            add(tr(L"Retro challenges",L"Desafios retrô"),Choice::Retro);
+            add(tr(L"Cutscenes",L"Cenas"),Choice::Films);
+            add(tr(L"Controls",L"Controles"),Choice::Controls);
+            add(tr(L"Settings",L"Ajustes"),Choice::Settings);
+            add(tr(L"Quit",L"Sair"),Choice::Close);
             break;
         case Page::Pause:
-            add(L"Voltar ao jogo",Choice::Resume);
-            if(entry(active).group==3)add(L"Pular cena",Choice::Skip);
-            else add(L"Último checkpoint",Choice::Checkpoint);
-            add(entry(active).group==3?L"Rever cena":L"Reiniciar fase",Choice::Restart,active);
-            add(L"Fases",Choice::Campaign);
-            add(L"Desafios retrô",Choice::Retro);
-            add(L"Controles",Choice::Controls);
-            add(L"Ajustes",Choice::Settings);
-            add(L"Menu inicial",Choice::Home);
+            add(tr(L"Resume",L"Voltar ao jogo"),Choice::Resume);
+            if(entry(active).group==3)add(tr(L"Skip cutscene",L"Pular cena"),Choice::Skip);
+            else add(tr(L"Last checkpoint",L"Último checkpoint"),Choice::Checkpoint);
+            add(entry(active).group==3?tr(L"Replay cutscene",L"Rever cena"):tr(L"Restart level",L"Reiniciar fase"),Choice::Restart,active);
+            add(tr(L"Levels",L"Fases"),Choice::Campaign);
+            add(tr(L"Retro challenges",L"Desafios retrô"),Choice::Retro);
+            add(tr(L"Controls",L"Controles"),Choice::Controls);
+            add(tr(L"Settings",L"Ajustes"),Choice::Settings);
+            add(tr(L"Main menu",L"Menu inicial"),Choice::Home);
             break;
         case Page::Campaign:group(1);break;
         case Page::Retro:group(2);break;
         case Page::Films:group(3);break;
-        case Page::Help:add(L"Ferramentas",Choice::Tools);break;
+        case Page::Help:add(tr(L"Tools",L"Ferramentas"),Choice::Tools);break;
         case Page::Tools:break;
         case Page::Settings:
-            add(L"Giro   "+std::to_wstring(int(snap))+L"°",Choice::Turn);
-            add(L"Escala   "+decimal(scale),Choice::Scale);
-            add(L"Altura   "+decimal(height),Choice::Height);
-            add(story?L"Aberturas   Sim":L"Aberturas   Não",Choice::Story);
-            add(L"Restaurar padrões",Choice::Defaults);
+            add(tr(L"Snap turn   ",L"Giro   ")+std::to_wstring(int(snap))+L"°",Choice::Turn);
+            add(tr(L"World scale   ",L"Escala   ")+decimal(scale),Choice::Scale);
+            add(tr(L"Eye height   ",L"Altura   ")+decimal(height),Choice::Height);
+            add(story?tr(L"Level intros   On",L"Aberturas   Sim"):tr(L"Level intros   Off",L"Aberturas   Não"),Choice::Story);
+            add(tr(L"Language   English",L"Idioma   Português (Brasil)"),Choice::Languages);
+            add(tr(L"Restore defaults",L"Restaurar padrões"),Choice::Defaults);
             if(hasGame && entry(active).group!=3){
-                add(L"Rádio   Ligar / desligar",Choice::Radio);
-                add(L"Próxima música",Choice::NextSong);
+                add(tr(L"Radio   On / Off",L"Rádio   Ligar / desligar"),Choice::Radio);
+                add(tr(L"Next track",L"Próxima música"),Choice::NextSong);
             }
             break;
+        case Page::Language:
+            add(L"English",Choice::English);
+            add(L"Português (Brasil)",Choice::Portuguese);
+            break;
         case Page::Confirm:
-            add(L"Cancelar",Choice::Back);add(L"Sair do jogo",Choice::Confirm);break;
+            add(tr(L"Cancel",L"Cancelar"),Choice::Back);add(tr(L"Quit game",L"Sair do jogo"),Choice::Confirm);break;
         }
-        if(page!=Page::Home && page!=Page::Pause && page!=Page::Confirm)add(L"Voltar",Choice::Back);
+        if(page!=Page::Home && page!=Page::Pause && page!=Page::Confirm)add(tr(L"Back",L"Voltar"),Choice::Back);
         selected=std::clamp(selected,0,int(rows.size())-1);
     }
     static float next(float value,std::initializer_list<float> list) {
@@ -181,6 +200,8 @@ struct Panel {
         case Choice::Controls:show(Page::Help);return;
         case Choice::Tools:show(Page::Tools);return;
         case Choice::Settings:show(Page::Settings);return;
+        case Choice::Languages:show(Page::Language,language.ptBR?1:0);return;
+        case Choice::English:case Choice::Portuguese:language.ptBR=row.choice==Choice::Portuguese;break;
         case Choice::Home:show(Page::Home);return;
         case Choice::Close:show(Page::Confirm);return;
         case Choice::Confirm:quit=true;return;
@@ -205,7 +226,7 @@ struct Panel {
         Vec local=plane.q.inverse().rotate(p-plane.p);
         Cursor hit{600+500*local.x,400-500*local.y,-1,true,p};
         if(hit.x>=rowLeft && hit.x<=rowRight){
-            for(int i=0;i<int(rows.size());i++)if(std::abs(hit.y-rowY(i))<=32)hit.hit=i;
+            for(int i=0;i<int(rows.size());i++)if(std::abs(hit.y-rowY(i))<=rowHalf())hit.hit=i;
         }
         return hit;
     }

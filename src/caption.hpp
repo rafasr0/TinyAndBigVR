@@ -1,4 +1,5 @@
 #pragma once
+#include "language.hpp"
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -31,6 +32,28 @@ struct Caption {
         }
         previous=now;
         ticking=visible;
+    }
+    // Resolve input tags at paint time so a paused caption can change
+    // its button prompts without re-running the game's dialogue event.
+    static std::wstring controls(std::wstring words,Language tr) {
+        struct Binding {std::wstring_view tag,value;};
+        const Binding buttons[]={
+            {L"<jump>",L"A"}, {L"<move>",tr(L"left stick",L"analógico esquerdo")},
+            {L"<use_laser>",tr(L"right trigger",L"gatilho direito")},
+            {L"<use_rope>",tr(L"left trigger",L"gatilho esquerdo")},
+            {L"<use_rocket>",L"B"}, {L"<restart>",tr(L"both sticks",L"os dois analógicos")},
+            {L"<radio_skip>",tr(L"Y > Settings > Next track",L"Y > Ajustes > Próxima música")},
+            {L"<radio_play_stop>",tr(L"Y > Settings > Radio",L"Y > Ajustes > Rádio")},
+            {L"<inventory>",L"Y"}
+        };
+        for(auto [tag,value]:buttons) {
+            size_t pos=0;
+            while((pos=words.find(tag,pos))!=words.npos) {
+                words.replace(pos,tag.size(),value);
+                pos+=value.size();
+            }
+        }
+        return words;
     }
     static std::vector<std::wstring> wrap(std::wstring_view s,size_t limit) {
         std::vector<std::wstring> lines;

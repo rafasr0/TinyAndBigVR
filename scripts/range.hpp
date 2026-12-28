@@ -1,5 +1,6 @@
 #pragma once
 #include "common.hpp"
+#include "language.hpp"
 #include "visual.hpp"
 #include <map>
 
@@ -179,6 +180,7 @@ inline void landscape(){
 }
 
 struct Scene {
+    Language tr;
     Labels text;
     bool pointed[2]{};
     void aim(Rig& r) {
@@ -217,10 +219,12 @@ struct Scene {
         if(pressed)arc(x,y,plane+.008f,.146f,.166f,accent);
         rect(x,2.032f,plane,1.064f,.268f,ink);
         rect(x,2.161f,plane+.002f,1.064f,.014f,accent);
-        auto title=side?(rocket?L"FOGUETE":L"LASER"):L"GANCHO";
+        auto title=side?(rocket?tr(L"ROCKET",L"FOGUETE"):L"LASER"):tr(L"HOOK",L"GANCHO");
         text(title,x,2.078f,plane+.01f,.127f,accent);
-        text(!r.tracked[side]?L"Sem rastreamento":done?L"Comando recebido":side?L"Gatilho direito":L"Gatilho esquerdo",
-              x,1.966f,plane+.01f,.104f,done && r.tracked[side]?green:paper);
+        auto label=!r.tracked[side]?tr(L"Tracking lost",L"Sem rastreamento"):
+                   done?tr(L"Input received",L"Comando recebido"):
+                   side?tr(L"Right trigger",L"Gatilho direito"):tr(L"Left trigger",L"Gatilho esquerdo");
+        text(label,x,1.966f,plane+.01f,.104f,done && r.tracked[side]?green:paper);
     }
     void draw(const Rig& r,int eye,const bool tools[3]){
         glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glDepthMask(GL_TRUE);
@@ -247,7 +251,8 @@ struct Scene {
         rect(0,2.73f,plane-.16f,2.99f,.51f,ink);
         rect(0,2.977f,plane-.12f,2.99f,.016f,done?green:paper);
         text(L"T I N Y   A N D   B I G    /    V R",0,2.845f,plane-.10f,.104f,done?green:amber);
-        text(done?L"Três comandos recebidos":L"Teste dos controles",0,2.635f,plane-.1f,.205f,paper);
+        text(done?tr(L"All three inputs received",L"Três comandos recebidos"):tr(L"Controller check",L"Teste dos controles"),
+             0,2.635f,plane-.1f,.205f,paper);
         target(r,0,tools);target(r,1,tools);
         rect(0,1.46f,plane-.015f,.078f,1.04f,ink);
         for(int i=0;i<=10;i++)rect(0,.96f+.1f*i,plane+.006f,i%5?.028f:.069f,.009f,paper);
@@ -255,9 +260,9 @@ struct Scene {
         text(L"1 m",0,1.46f,plane+.01f,.112f,paper);
         rect(0,2.327f,plane,2.8f,.201f,ink);
         for(float x:{-.464f,.464f})rect(x,2.327f,plane+.004f,.006f,.117f,0x708b8f);
-        text(tools[2]?L"Foguete OK":L"B   Foguete",-.912f,2.327f,plane+.007f,.133f,tools[2]?green:paper);
-        text(L"X   Centralizar",0,2.327f,plane+.007f,.133f,paper);
-        text(L"Y   Sair  (1,6 s)",.912f,2.327f,plane+.007f,.133f,paper);
+        text(tools[2]?tr(L"Rocket OK",L"Foguete OK"):tr(L"B   Rocket",L"B   Foguete"),-.912f,2.327f,plane+.007f,.133f,tools[2]?green:paper);
+        text(tr(L"X   Recenter",L"X   Centralizar"),0,2.327f,plane+.007f,.133f,paper);
+        text(tr(L"Y   Quit  (1.6 s)",L"Y   Sair  (1,6 s)"),.912f,2.327f,plane+.007f,.133f,paper);
     }
 };
 }

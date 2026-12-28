@@ -8,7 +8,7 @@ struct MenuInput {
     int pointing=-1,row=-1;
     bool trigger[2]{},a=false,b=false,y=false,x=false;
     float walk=0,tilt=0,lean=0;
-    bool active=false;
+    bool active=false,compact=false;
     MenuInput(std::string_view scenario,int frame){
         auto pulse=[&](int n){return frame>=n && frame<n+3;};
         auto aim=[&](int n,int target,int side=1) {
@@ -25,6 +25,15 @@ struct MenuInput {
             if(frame>299 && frame<357)walk=.7f;
             if(frame>=304 && frame<=312)trigger[1]=true;
             if(frame>335 && frame<370)tilt=.11f;
+        } else if(scenario=="language"){
+            // Switch from the title, play in Portuguese, then switch
+            // back from the nine-row Settings page while paused.
+            aim(18,5);aim(36,4);aim(60,1,0);
+            b=pulse(82) || pulse(103) || pulse(267) || pulse(286);
+            aim(121,1);aim(142,0,0);
+            y=pulse(175) || pulse(308);
+            aim(195,6);aim(220,4);aim(246,0,0);
+            compact=frame>=214 && frame<224;
         } else if(scenario=="pointer"){
             // Both rays outside the panel. Use the stick + A, then try
             // the checkpoint, reload the level, and press B to resume.
@@ -64,12 +73,17 @@ struct MenuInput {
             y=pulse(238) || pulse(290);
             if(frame>=325 && frame<=425)lean=.15f*std::sin((frame-325)*vr::pi/100);
             x=pulse(375) || pulse(459);
+            // Keep the same manual dialogue open while switching the UI.
+            y=y || pulse(501) || pulse(581);
+            aim(520,6);aim(540,4);aim(560,1,0);
+            compact=frame>=534 && frame<544;
         } else active=false;
     }
     vr::Pose handPose(int side,bool grip) const {
         float sign=side?1.f:-1.f;
         vr::Vec p{.245f*sign,1.34f,-.44f};
-        vr::Vec to=side==pointing?vr::Vec{-.25f,1.50f+(400-191-72*row)/500.f,-2}:
+        const int center=compact?186+63*row:191+72*row;
+        vr::Vec to=side==pointing?vr::Vec{-.25f,1.50f+(400-center)/500.f,-2}:
                                  vr::Vec{1.55f*sign,.535f,-2.f};
         vr::Vec d=to-p;
         auto q=vr::Quat::axis(vr::Y,vr::heading(d))*vr::Quat::axis(vr::X,std::atan2(d.y,std::hypot(d.x,d.z)));

@@ -22,6 +22,8 @@ PLAYABLE = campaign.CAMPAIGN + campaign.RETRO
 def sanitize(data):
     valid = {}
     if isinstance(data, dict):
+        if data.get("language") in ("en", "pt-BR"):
+            valid["language"] = data["language"]
         if data.get("last") in PLAYABLE:
             valid["last"] = data["last"]
         for key, options in CHOICES.items():
@@ -31,14 +33,18 @@ def sanitize(data):
     return valid
 
 
-def load(path, env, menu):
+def read(path):
     if not private_path(path).exists():
         return {}
     try:
-        saved = sanitize(json.loads(path.read_text(encoding="utf8")))
+        return sanitize(json.loads(path.read_text(encoding="utf8")))
     except (ValueError, OSError, RecursionError):
-        print("Não foi possível ler os ajustes locais. Usando os padrões.")
+        print("Could not read VR settings. Using defaults.")
         return {}
+
+
+def load(path, env, menu):
+    saved = read(path)
     for key, value in saved.items():
         if key in ("story", "last") and not menu:
             continue
@@ -57,6 +63,8 @@ def save(path, previous, status):
             data["last"] = key
     for key, value in re.findall(r"(?m)^preference (\w+)=(\d+(?:\.\d+)?)$", status):
         data.update(sanitize({key: float(value)}))
+    for code in re.findall(r"(?m)^preference language=(en|pt-BR)$", status):
+        data["language"] = code
     if data == previous:
         return
     private_path(path)

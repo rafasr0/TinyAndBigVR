@@ -6,7 +6,10 @@ using namespace vr;
 
 int main() {
     Panel menu;
-    for(int k=1;k<=15;k++) menu.entries.push_back({std::to_string(k),L"Nome",L"Linha 1",L"Linha 2",7,k<7?1:k<14?2:3});
+    for(int k=1;k<=15;k++) menu.entries.push_back({std::to_string(k),
+        {L"Name",L"Line 1",L"Line 2"},{L"Nome",L"Linha 1",L"Linha 2"},7,k<7?1:k<14?2:3});
+    assert(!Language::from(nullptr).ptBR && !Language::from("es").ptBR);
+    assert(Language::from("pt-BR").ptBR && !Language::from("en").ptBR);
     menu.enter(2,true);
     Tracking t{};
     t.valid=t.focused=true;
@@ -19,11 +22,12 @@ int main() {
     auto flick=[&](float value){l.stickY=value;run();run();l.stickY=0;run();};
     auto click=[&](bool& button){button=true;run();run();button=false;run();};
     auto point=[&](Hand& h,int index){
-        Vec delta=menu.plane.point({Panel::u(260),Panel::v(Panel::rowY(index)),0})-h.aim.p;
+        Vec delta=menu.plane.point({Panel::u(260),Panel::v(menu.rowY(index)),0})-h.aim.p;
         h.aim.q=Quat::axis(Y,heading(delta))*Quat::axis(X,std::atan2(delta.y,std::hypot(delta.x,delta.z)));
     };
     r.primary=true;run();run();
     assert(!menu.target && menu.page==Page::Home);
+    assert(menu.rows[5].label==L"Settings" && menu.stageText(2).title==L"Name");
     r.primary=false;run();flick(-1);
     assert(menu.selected==1);
     click(r.primary);
@@ -77,8 +81,41 @@ int main() {
     flick(-1);click(r.primary);
     assert(menu.height==.4f && menu.setting==Choice::Height);
     flick(-1);flick(-1);click(r.primary);
+    assert(menu.page==Page::Language && !menu.selected && menu.rows.size()==3);
+    assert(menu.rows[0].label==L"English" && menu.rows[1].label==L"Português (Brasil)");
+    flick(-1);click(r.primary);
+    assert(menu.language.ptBR && menu.rows.back().label==L"Voltar");
+    assert(menu.stageText(2).line2==L"Linha 2" && menu.decimal(.75f)==L"0,75");
+    assert(menu.scale==.75f && menu.snap==45 && menu.height==.40f);
+    click(r.secondary);
+    assert(menu.page==Page::Settings && menu.selected==4 && menu.rows[4].choice==Choice::Languages);
+    flick(-1);click(r.primary);
+    assert(menu.language.ptBR);
     assert(menu.scale==.64f && menu.snap==30 && menu.height==.35f && !menu.story);
     assert(menu.setting==Choice::Defaults);
+    click(r.secondary);assert(menu.page==Page::Home && menu.rows[5].label==L"Ajustes");
+    menu.enter(2,false);run();click(l.secondary);
+    assert(menu.page==Page::Pause && menu.rows[6].label==L"Ajustes");
+    point(r,6);run();r.trigger=1;run();r.trigger=0;run();
+    assert(menu.page==Page::Settings && menu.rows.size()==9);
+    for(int i=0;i<9;i++){
+        point(r,i);run();
+        assert(menu.pointer[1].hit==i && menu.selected==i);
+        assert(menu.rowY(i)-menu.rowHalf()>135 && menu.rowY(i)+menu.rowHalf()<739);
+    }
+    point(r,4);run();r.trigger=1;run();r.trigger=0;run();
+    assert(menu.page==Page::Language && menu.selected==1);
+    point(l,0);run();l.trigger=1;run();
+    assert(menu.changed && menu.setting==Choice::English && !menu.language.ptBR);
+    assert(menu.rows.back().label==L"Back" && menu.decimal(.64f)==L"0.64");
+    assert(menu.stageText(2).line1==L"Line 1");
+    l.trigger=0;l.aim.q=r.aim.q={};run();
+    click(r.secondary);assert(menu.page==Page::Settings && menu.rows[7].label==L"Next track");
+    click(r.secondary);assert(menu.page==Page::Pause && menu.rows[6].label==L"Settings");
+    click(r.secondary);assert(!menu.open());
+    const auto tags=L"<jump> <radio_skip> <jump> <unknown>";
+    assert(Caption::controls(tags,{})==L"A Y > Settings > Next track A <unknown>");
+    assert(Caption::controls(tags,{true})==L"A Y > Ajustes > Próxima música A <unknown>");
     Caption cue;
     cue.say(L"radio",L"Time stops during the menu.",2500,false);
     cue.frame(100,true,true);

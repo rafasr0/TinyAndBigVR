@@ -131,64 +131,120 @@ void postcard(Paper& g,int group) {
         g.poly({{866,401},{974,368},{934,401}},gold);
     }
 }
-const wchar_t* headingFor(Page page) {
+const wchar_t* headingFor(Page page,Language tr) {
     switch(page) {
         case Page::Home:return L"TINY & BIG";
-        case Page::Pause:return L"PAUSA";
-        case Page::Campaign:return L"FASES";
-        case Page::Retro:return L"DESAFIOS RETRÔ";
-        case Page::Films:return L"GRANDE TELA";
-        case Page::Help:return L"CONTROLES";
-        case Page::Tools:return L"FERRAMENTAS";
-        case Page::Settings:return L"AJUSTES";
-        case Page::Confirm:return L"SAIR DO JOGO?";
-        default:return L"CARREGANDO";
+        case Page::Pause:return tr(L"PAUSED",L"PAUSA");
+        case Page::Campaign:return tr(L"LEVELS",L"FASES");
+        case Page::Retro:return tr(L"RETRO CHALLENGES",L"DESAFIOS RETRÔ");
+        case Page::Films:return tr(L"CUTSCENES",L"GRANDE TELA");
+        case Page::Help:return tr(L"CONTROLS",L"CONTROLES");
+        case Page::Tools:return tr(L"TOOLS",L"FERRAMENTAS");
+        case Page::Settings:return tr(L"SETTINGS",L"AJUSTES");
+        case Page::Language:return tr(L"LANGUAGE",L"IDIOMA");
+        case Page::Confirm:return tr(L"QUIT GAME?",L"SAIR DO JOGO?");
+        default:return tr(L"LOADING",L"CARREGANDO");
     }
 }
-struct Copy {
-    std::wstring head,line1,line2;
-};
-Copy description(const Panel& m,const Row& row) {
+StageText description(const Panel& m,const Row& row) {
+    const auto tr=m.language;
     if(row.target) {
-        auto& e=m.entry(row.target);
-        if(row.choice==Choice::Replay)return {e.title,L"Recomece a fase",L"desde o início."};
-        return {e.title,e.line1,e.line2};
+        auto& e=m.stageText(row.target);
+        if(row.choice==Choice::Replay)
+            return {e.title,tr(L"Restart the level",L"Recomece a fase"),
+                    tr(L"from the beginning.",L"desde o início.")};
+        return e;
     }
     switch(row.choice) {
-        case Choice::Resume:return {m.entry(m.active).title,L"Continue de onde",L"você parou."};
-        case Choice::Checkpoint:return {L"Tentar de novo",L"Volte ao último",L"ponto de controle."};
-        case Choice::Campaign:return {L"Campanha",L"Escolha uma das",L"seis fases."};
-        case Choice::Retro:return {L"Sete desafios",L"Supere os blocos",L"e pegue a cueca."};
-        case Choice::Films:return {L"Sessão de cinema",L"Veja a abertura",L"ou o epílogo."};
-        case Choice::Home:return {L"Menu inicial",L"A partida fica",L"em pausa."};
-        case Choice::Controls:return {L"Controles Touch",L"Veja como andar",L"e usar as ferramentas."};
-        case Choice::Settings:return {L"Conforto",L"Ajuste o giro, a escala",L"e a altura dos olhos."};
-        case Choice::Story:return {L"Cenas de entrada",L"As cenas aparecem",L"em uma tela fixa."};
-        case Choice::Turn:return {L"Giro em passos",L"Use o analógico",L"direito para girar."};
-        case Choice::Scale:return {L"Tamanho do mundo",L"Um valor menor deixa",L"o cenário maior."};
-        case Choice::Height:return {L"Altura dos olhos",L"Um valor maior",L"eleva a câmera."};
-        case Choice::Defaults:return {L"Padrões",L"Giro 30°  •  Escala 0,64",L"Altura 0,35"};
-        case Choice::Radio:case Choice::NextSong:return {L"Rádio",L"Toque as fitas que",L"você já encontrou."};
-        case Choice::Skip:return {L"Pular cena",L"Avance até o final",L"desta exibição."};
-        case Choice::Close:case Choice::Confirm:return {L"Encerrar sessão",L"O trecho sem salvar",L"será perdido."};
-        default:return {L"Voltar",L"Retorne à tela",L"anterior."};
+        case Choice::Resume:
+            return {m.stageText(m.active).title,
+                    tr(L"Pick up where",L"Continue de onde"),
+                    tr(L"you left off.",L"você parou.")};
+        case Choice::Checkpoint:
+            return {tr(L"Try again",L"Tentar de novo"),
+                    tr(L"Return to your",L"Volte ao último"),
+                    tr(L"last checkpoint.",L"ponto de controle.")};
+        case Choice::Campaign:
+            return {tr(L"Campaign",L"Campanha"),
+                    tr(L"Choose one of",L"Escolha uma das"),
+                    tr(L"six levels.",L"seis fases.")};
+        case Choice::Retro:
+            return {tr(L"Seven challenges",L"Sete desafios"),
+                    tr(L"Climb the blocks",L"Supere os blocos"),
+                    tr(L"and grab the pants.",L"e pegue a cueca.")};
+        case Choice::Films:
+            return {tr(L"Movie time",L"Sessão de cinema"),
+                    tr(L"Watch the opening",L"Veja a abertura"),
+                    tr(L"or the epilogue.",L"ou o epílogo.")};
+        case Choice::Home:
+            return {tr(L"Main menu",L"Menu inicial"),
+                    tr(L"Your game stays",L"A partida fica"),
+                    tr(L"paused.",L"em pausa.")};
+        case Choice::Controls:
+            return {tr(L"Touch controllers",L"Controles Touch"),
+                    tr(L"Learn to move",L"Veja como andar"),
+                    tr(L"and use your tools.",L"e usar as ferramentas.")};
+        case Choice::Settings:
+            return {tr(L"VR settings",L"Ajustes de VR"),
+                    tr(L"Adjust comfort",L"Ajuste o conforto"),
+                    tr(L"and language.",L"e o idioma.")};
+        case Choice::Languages:case Choice::English:case Choice::Portuguese:
+            return {tr(L"VR interface",L"Interface de VR"),
+                    tr(L"Menus and tips only.",L"Menus e dicas do mod."),
+                    tr(L"Dialogue stays in English.",L"As falas ficam em inglês.")};
+        case Choice::Story:
+            return {tr(L"Level intros",L"Cenas de entrada"),
+                    tr(L"Watch cutscenes",L"As cenas aparecem"),
+                    tr(L"on a fixed screen.",L"em uma tela fixa.")};
+        case Choice::Turn:
+            return {tr(L"Snap turn",L"Giro em passos"),
+                    tr(L"Use the right stick",L"Use o analógico"),
+                    tr(L"to turn.",L"direito para girar.")};
+        case Choice::Scale:
+            return {tr(L"World scale",L"Tamanho do mundo"),
+                    tr(L"Lower values make",L"Um valor menor deixa"),
+                    tr(L"the world feel larger.",L"o cenário maior.")};
+        case Choice::Height:
+            return {tr(L"Eye height",L"Altura dos olhos"),
+                    tr(L"Higher values",L"Um valor maior"),
+                    tr(L"raise the camera.",L"eleva a câmera.")};
+        case Choice::Defaults:
+            return {tr(L"Defaults",L"Padrões"),
+                    tr(L"Turn 30°  •  Scale 0.64",L"Giro 30°  •  Escala 0,64"),
+                    tr(L"Eye height 0.35",L"Altura 0,35")};
+        case Choice::Radio:case Choice::NextSong:
+            return {tr(L"Radio",L"Rádio"),
+                    tr(L"Play the tapes",L"Toque as fitas que"),
+                    tr(L"you have found.",L"você já encontrou.")};
+        case Choice::Skip:
+            return {tr(L"Skip cutscene",L"Pular cena"),
+                    tr(L"Jump to the end",L"Avance até o final"),
+                    tr(L"of this scene.",L"desta exibição.")};
+        case Choice::Close:case Choice::Confirm:
+            return {tr(L"End session",L"Encerrar sessão"),
+                    tr(L"Unsaved progress",L"O trecho sem salvar"),
+                    tr(L"will be lost.",L"será perdido.")};
+        default:
+            return {tr(L"Back",L"Voltar"),
+                    tr(L"Return to the",L"Retorne à tela"),
+                    tr(L"previous screen.",L"anterior.")};
     }
 }
 
-void guide(Paper& g,bool tools) {
+void guide(Paper& g,bool tools,Language tr) {
     struct Tip {const wchar_t* label;const wchar_t* detail;};
-    const Tip move[]={{L"Analógico esquerdo",L"Andar conforme o olhar"},
-                      {L"Analógico direito",L"Girar por etapas"},
-                      {L"A  /  X",L"Pular  /  Recentralizar"},
-                      {L"Dois analógicos",L"Pressione 0,7 s para voltar"},
-                      {L"Y",L"Toque para pausar"},
-                      {L"Y por 1,6 s",L"Encerrar a sessão"}};
-    const Tip act[]={{L"Laser  •  Gatilho D",L"Mire e segure o gatilho."},
-                     {L"Linha de corte",L"Mova a mão e solte."},
-                     {L"Gancho  •  Gatilho E",L"Segure até prender."},
-                     {L"Puxar",L"Recue a mão ou ande."},
-                     {L"Foguete  •  B",L"Toque para fixar."},
-                     {L"Empuxo",L"Segure B após a chegada."}};
+    const Tip move[]={{tr(L"Left stick",L"Analógico esquerdo"),tr(L"Move where you look",L"Andar conforme o olhar")},
+                      {tr(L"Right stick",L"Analógico direito"),tr(L"Snap turn",L"Girar por etapas")},
+                      {L"A  /  X",tr(L"Jump  /  Recenter",L"Pular  /  Recentralizar")},
+                      {tr(L"Both sticks",L"Dois analógicos"),tr(L"Hold 0.7 s for checkpoint",L"Pressione 0,7 s para voltar")},
+                      {L"Y",tr(L"Tap to pause",L"Toque para pausar")},
+                      {tr(L"Hold Y for 1.6 s",L"Y por 1,6 s"),tr(L"End session",L"Encerrar a sessão")}};
+    const Tip act[]={{tr(L"Laser  •  Right trigger",L"Laser  •  Gatilho D"),tr(L"Aim and hold the trigger.",L"Mire e segure o gatilho.")},
+                     {tr(L"Cutting line",L"Linha de corte"),tr(L"Move your hand and release.",L"Mova a mão e solte.")},
+                     {tr(L"Hook  •  Left trigger",L"Gancho  •  Gatilho E"),tr(L"Hold until it sticks.",L"Segure até prender.")},
+                     {tr(L"Pull",L"Puxar"),tr(L"Pull back or walk away.",L"Recue a mão ou ande.")},
+                     {tr(L"Rocket  •  B",L"Foguete  •  B"),tr(L"Tap to attach.",L"Toque para fixar.")},
+                     {tr(L"Thrust",L"Empuxo"),tr(L"Hold B once attached.",L"Segure B após a chegada.")}};
     auto data=tools?act:move;
     g.block(671,152,1153,724,ink);
     for(int j=0;j<6;j++){
@@ -250,51 +306,67 @@ void ray(const Panel& m,const Tracking& t,int i,Pose view) {
 }
 }
 void Board::paintMenu(const Panel& m){
+    const auto tr=m.language;
     Paper g(1200,800);
     g.block(0,0,1200,800,shadow);g.block(10,10,1190,790,wheat);
     g.poly({{19,23},{1166,18},{1180,672},{32,752}},white);
     for(int j=0;j<12;j++)
         g.poly({{740+18*j,43},{750+18*j,43},{723+18*j,110},{713+18*j,110}},wheat);
     g.block(49,128,1151,135,ink);
-    g.print(headingFor(loading?Page::Game:m.page),55,82,80,ink,650,false,true);
+    g.print(headingFor(loading?Page::Game:m.page,tr),55,82,80,ink,650,false,true);
     g.poly({{962,42},{1162,42},{1136,113},{937,113}},ink);
     g.poly({{954,38},{1154,38},{1128,107},{929,107}},clay);
     g.print(L"VR",1041,71,55,white,152,true,true);
     for(int j=0;j<3;j++){g.dot(29,27+366*j,6,ink);g.dot(1171,27+366*j,6,ink);}
     if(loading){
         postcard(g,m.valid(m.target)?m.entry(m.target).group:1);
-        g.print(m.valid(m.target)?m.entry(m.target).title:L"Menu inicial",61,299,53,ink,555,false,true);
-        g.print(L"Preparando o cenário…",61,370,36,marine,563);
+        g.print(m.valid(m.target)?m.stageText(m.target).title:tr(L"Main menu",L"Menu inicial"),61,299,53,ink,555,false,true);
+        g.print(tr(L"Preparing the scene…",L"Preparando o cenário…"),61,370,36,marine,563);
         for(int j=0;j<20;j++)g.poly({{60+54*j,527},{100+54*j,527},{85+54*j,574},{45+54*j,574}},j<6?clay:ink);
         g.send(menu);return;
     }
     for(int i=0;i<int(m.rows.size());i++){
         auto& row=m.rows[i];
-        int y=int(Panel::rowY(i));
+        const int y=m.rowY(i),inset=32-m.rowHalf();
         bool hot=m.selected==i;
         if(hot){
-            g.poly({{50,y-30},{644,y-33},{636,y+34},{57,y+35}},ink);
-            g.poly({{48,y-33},{638,y-32},{630,y+27},{51,y+30}},gold);
+            g.poly({{50,y-30+inset},{644,y-33+inset},{636,y+34-inset},{57,y+35-inset}},ink);
+            g.poly({{48,y-33+inset},{638,y-32+inset},{630,y+27-inset},{51,y+30-inset}},gold);
             g.poly({{594,y-20},{611,y-1},{594,y+19},{608,y+19},{626,y-1},{608,y-20}},ink);
         } else {
-            g.block(52,y-30,639,y+30,ink);
+            g.block(52,y-30+inset,639,y+30-inset,ink);
         }
         bool index=m.page==Page::Campaign || m.page==Page::Retro;
         int x=78;
         Hue color=hot?ink:white;
-        if(index && row.target) {
+        if(row.choice==Choice::English || row.choice==Choice::Portuguese) {
+            const bool current=(row.choice==Choice::Portuguese)==tr.ptBR;
+            g.dot(97,y-2,19,hot?marine:sky);
+            g.dot(97,y-2,15,hot?gold:ink);
+            if(current)g.poly({{85,y-3},{89,y-7},{95,y-1},{105,y-12},{110,y-8},
+                              {95,y+8}},hot?ink:sky);
+            x=137;
+        } else if(index && row.target) {
             g.print(L"0"+std::to_wstring(i+1),96,y-1,28,hot?marine:sky,54,true,true);
             g.block(133,y-19,136,y+19,hot?marine:0x45717b);x=157;
         }
         g.print(row.label,x,y-2,38,color,583-x,false,hot);
     }
     if(m.page==Page::Help || m.page==Page::Tools){
-        guide(g,m.page==Page::Tools);
+        guide(g,m.page==Page::Tools,tr);
         bool tools=m.page==Page::Tools;
-        g.print(tools?L"UMA DE CADA VEZ":L"PARA NAVEGAR",66,430,38,ink,541,false,true);
-        g.print(tools?L"Solte uma ferramenta":L"Aponte e use o gatilho",66,495,35,ink,542);
-        g.print(tools?L"antes de usar a outra.":L"ou use o analógico e A.",66,543,35,ink,542);
-        g.print(tools?L"Novos itens ao jogar.":L"B volta uma tela.",66,629,35,marine,542);
+        g.print(tools?tr(L"ONE AT A TIME",L"UMA DE CADA VEZ"):
+                      tr(L"NAVIGATION",L"PARA NAVEGAR"),
+                66,430,38,ink,541,false,true);
+        g.print(tools?tr(L"Release one tool",L"Solte uma ferramenta"):
+                      tr(L"Point and pull the trigger",L"Aponte e use o gatilho"),
+                66,495,35,ink,542);
+        g.print(tools?tr(L"before using another.",L"antes de usar a outra."):
+                      tr(L"or use the stick and A.",L"ou use o analógico e A."),
+                66,543,35,ink,542);
+        g.print(tools?tr(L"Find tools as you play.",L"Novos itens ao jogar."):
+                      tr(L"Press B to go back.",L"B volta uma tela."),
+                66,629,35,marine,542);
     } else {
         auto& row=m.rows.at(m.selected);
         int group=m.valid(row.target)?m.entry(row.target).group:
@@ -303,40 +375,40 @@ void Board::paintMenu(const Panel& m){
         auto info=description(m,row);
         g.block(671,420,1153,724,ink);
         g.block(699,450,800,462,group==2?sky:gold);
-        g.print(info.head,697,518,41,group==2?sky:gold,421,false,true);
+        g.print(info.title,697,518,41,group==2?sky:gold,421,false,true);
         g.print(info.line1,697,602,35,white,427);
         g.print(info.line2,697,650,35,white,427);
     }
     g.block(46,739,1153,782,ink);
-    g.print(L"Gatilho ou A   •   Escolher",66,759,28,white,402);
-    g.print(m.page==Page::Home?L"X   •   Centralizar":L"B   •   Voltar",585,759,28,sky,274,true);
-    g.print(m.hasGame?L"Y   •   Retomar":L"Y  1,6 s   •   Sair",971,759,28,white,316,true);
+    g.print(tr(L"Trigger or A   •   Select",L"Gatilho ou A   •   Escolher"),66,759,28,white,402);
+    g.print(m.page==Page::Home?tr(L"X   •   Recenter",L"X   •   Centralizar"):tr(L"B   •   Back",L"B   •   Voltar"),585,759,28,sky,274,true);
+    g.print(m.hasGame?tr(L"Y   •   Resume",L"Y   •   Retomar"):tr(L"Hold Y  1.6 s   •   Quit",L"Y  1,6 s   •   Sair"),971,759,28,white,316,true);
     g.send(menu);
 }
-void Board::paintHint(const Entry& e,int mask) {
+void Board::paintHint(const StageText& e,int mask,Language tr) {
     std::wstring line=e.line1+L" "+e.line2;
-    if(message==2)line=L"Gatilho esquerdo   •   Prenda o gancho e puxe.";
-    if(message==1)line=L"Gatilho direito   •   Mire, mova a mão e solte.";
-    if(message==4)line=L"B   •   Toque para fixar. Segure para dar empuxo.";
-    if(message==8)line=L"Y   •   Menu e controles";
+    if(message==2)line=tr(L"Left trigger   •   Attach the hook and pull.",L"Gatilho esquerdo   •   Prenda o gancho e puxe.");
+    if(message==1)line=tr(L"Right trigger   •   Aim, move your hand and release.",L"Gatilho direito   •   Mire, mova a mão e solte.");
+    if(message==4)line=tr(L"B   •   Tap to attach. Hold for thrust.",L"B   •   Toque para fixar. Segure para dar empuxo.");
+    if(message==8)line=tr(L"Y   •   Menu and controls",L"Y   •   Menu e controles");
     Paper g(1000,88);
     g.block(0,0,1000,88,shadow);g.block(7,7,20,81,mask?sky:gold);
     g.print(line,511,44,40,white,933,true);
     g.send(hint);
 }
-void Board::paintCaption(){
-    const auto lines=Caption::wrap(speech.words,51);
+void Board::paintCaption(Language tr){
+    const auto lines=Caption::wrap(Caption::controls(speech.words,tr),51);
     const int width=1216,height=68+50*int(lines.size());
     Paper g(width,height);
     const Hue accent=speech.speaker==L"radio"?sky:speech.speaker==L"big"?0xff815a:gold;
-    const wchar_t* name=speech.speaker==L"radio"?L"RÁDIO":speech.speaker==L"big"?L"BIG":
-                        speech.speaker==L"robot"?L"ROBÔ":L"TINY";
+    const wchar_t* name=speech.speaker==L"radio"?tr(L"RADIO",L"RÁDIO"):speech.speaker==L"big"?L"BIG":
+                        speech.speaker==L"robot"?tr(L"ROBOT",L"ROBÔ"):L"TINY";
     g.block(0,0,width,height,shadow);
     g.block(0,0,12,height,accent);
     g.print(name,41,29,32,accent,215,false,true);
     if(speech.prompt()){
         g.dot(969,30,21,gold);g.print(L"A",969,29,28,ink,31,true,true);
-        g.print(L"Continuar",1009,29,32,white,180);
+        g.print(tr(L"Continue",L"Continuar"),1009,29,32,white,180);
     }
     int y=77;
     for(const auto& line:lines) {
@@ -361,6 +433,11 @@ void Board::captureFilm(){
     glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,x,y,w,h);
 }
 void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int available,uint64_t now) {
+    if(priorLanguage!=m.language) {
+        priorLanguage=m.language;
+        priorMask=-1;priorPage=Page::Game;
+        speech.dirty=true;speech.anchored=false;
+    }
     if(!cinema && !m.open() && !m.target && !speech.active && now>=hiddenAt)return;
     constexpr Hue full=0xffffff;
     auto view=t.eyes[eye].pose;
@@ -384,7 +461,7 @@ void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int availa
         quad(view,m.plane,2.4f,1.6f,0,menu,full,1);
         if(!loading)for(int i=0;i<2;i++)ray(m,t,i,view);
     } else if(speech.active) {
-        if(speech.dirty || !subtitle)paintCaption();
+        if(speech.dirty || !subtitle)paintCaption(m.language);
         float width=cinema?3.72f:2.48f;
         float height=width*captionRatio;
         if(cinema){
@@ -398,7 +475,7 @@ void Board::draw(const Panel& m,const Tracking& t,int eye,bool cinema,int availa
         quad(view,subtitlePose,width,height,0,subtitle,full,alpha);
     } else if(!cinema && now<hiddenAt){
         if(priorMask!=available || priorMessage!=message || !hint){
-            paintHint(m.entry(m.active),available);
+            paintHint(m.stageText(m.active),available,m.language);
             priorMask=available;priorMessage=message;
         }
         float a=std::min(1.f,float(hiddenAt-now)/450);

@@ -29,8 +29,8 @@ def record(size, menu=False):
     clips = CLIPS
     if menu:
         from verify_campaign import CASES, verify
-        clips = [(None if name == "menu" else "01bcliff", name, CASES[name].frames, CASES[name].shots)
-                 for name in ("menu", "stages")]
+        clips = [("01bcliff" if name == "stages" else None, name, CASES[name].frames, CASES[name].shots)
+                 for name in ("language", "menu", "stages")]
     for level, scene, frames, shots in clips:
         # The pyramid skybox is populated after its first render pass.
         # Retain frame 1 in the diagnostics, start the video on frame 4.
@@ -52,7 +52,7 @@ def record(size, menu=False):
             if path.resolve() != path or path.stat().st_size < 54 + size * size * 3:
                 raise RuntimeError(f"Imagem ausente ou inesperada em {path}")
             # Hold each menu image for three samples so labels are legible.
-            pictures.extend([path] * (3 if scene == "menu" else 1))
+            pictures.extend([path] * (3 if scene in ("language", "menu") else 1))
             if i not in shots:
                 temporary.append((path, path.stat()))
     print("Codificando", len(pictures), "quadros em", movie, flush=True)

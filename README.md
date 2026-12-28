@@ -1,9 +1,51 @@
 # TinyAndBigVR
 
-Protótipo independente de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers** no Meta Quest 3. O objetivo é separar a visão da mira e usar as ferramentas com os controles Touch.
+Protótipo de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers**. A área de teste é a fase **01bcliff** da versão Steam de 64 bits para Windows, build 514136. A simulação do jogo roda uma vez por quadro e a câmera desenha duas vistas com a pose e o campo de visão de cada olho. As ferramentas são modelos originais do mod.
 
-## Desenvolvimento
+O jogo real já foi testado com poses simuladas de cabeça e controles, inclusive cortes, gancho, foguete, caminhada e salto. A experiência física no Quest 3 via Virtual Desktop ainda precisa de validação. O protótipo requer um PC com GPU NVIDIA e suporte a WGL_NV_DX_interop2.
 
-A primeira versão tem como alvo o executável de 64 bits da versão Steam para Windows, build 514136. O trabalho é feito em uma cópia local, separada da instalação original.
+## Uso neste PC
 
-O repositório não contém o jogo, arquivos do jogador ou bibliotecas da Steam. É necessário ter uma cópia própria do jogo. Esta é uma iniciativa independente, sem vínculo com a Black Pants Studio ou a Meta.
+1. Deixe a Steam aberta com o jogo instalado e feche outra sessão do jogo antes de iniciar o mod.
+2. Conecte o Quest 3 pelo Virtual Desktop. Abra **Verificar-OpenXR.cmd** para ver qual runtime está ativo e se há um headset pronto.
+3. Use **Jogar-VR.cmd**. Mantenha a cabeça voltada para a frente ao entrar na fase. O botão X recentraliza a visão.
+
+O mod usa o runtime OpenXR ativo no Windows com Direct3D 11. Pode ser VDXR ou SteamVR, conforme a configuração do PC. Se a verificação falhar, confira a conexão no Streamer e a opção de runtime OpenXR. O script não troca essa opção. Para uma demonstração automática no monitor, use **Previa.cmd** com a Steam aberta. Essa prévia usa um runtime de teste apenas no processo iniciado e termina sozinha.
+
+## Controles Touch
+
+| Controle | Ação |
+| --- | --- |
+| Analógico esquerdo | Andar na direção da cabeça ou para os lados |
+| Analógico direito | Girar em passos de 30 graus |
+| A | Pular |
+| X | Recentralizar |
+| Gatilho direito | Apontar, segurar para fixar o ponto de corte, mover a mão e soltar para cortar |
+| Gatilho esquerdo | Segurar até o gancho prender. Recuar a mão para puxar ou andar para trás |
+| B | Tocar para fixar o foguete. Quando ele chegar, apertar de novo e segurar para dar empuxo |
+| Empunhadura direita + gatilho direito | Alternativa ao botão B |
+| Y por 1,6 s | Encerrar |
+
+O laser mantém o primeiro ponto escolhido. Olhar para outro lado não muda o gesto de corte. Há uma ferramenta ativa de cada vez. O indicador no objeto mostra a interseção com a geometria e o jogo decide o que pode ser afetado. A corda usa o ponto fixado pelo jogo. A puxada física adiciona força apenas ao corpo móvel conectado, com limites de distância, massa e velocidade.
+
+## Escopo e dados
+
+O projeto prepara uma cópia em `local/runtime` usando a instalação do próprio jogador. Um verificador de versão bloqueia executáveis incompatíveis. A cópia seleciona a persistência local do jogo e chama o módulo de controle do mod. As bibliotecas da Steam permanecem intactas. A execução ainda usa o cliente, a licença e o aplicativo da Steam e pode contar como tempo de jogo. A fase usa o modo de prática.
+
+O repositório contém só o código do projeto e a documentação. A cópia, o perfil local, as dependências e as gravações ficam fora do Git. A área de teste omite o início cinematográfico e a interface plana. Campanha completa, menus em VR e outros níveis ainda estão fora desta versão.
+
+## Compilar em outro PC
+
+Requer Python 3.12, LLVM-MinGW x64 com `clang`, `clang++` e `llvm-ar` no PATH, Windows e a build indicada. O script baixa Lua 5.1.5 e o carregador OpenXR da Khronos na pasta local e verifica os hashes. A instalação é procurada nas bibliotecas padrão deste projeto. Para outro local, defina `TINYVR_GAME` com a pasta que contém `assets` e `bin64`.
+
+```powershell
+python scripts/build.py --lab
+python scripts/run.py --lab --scene demo --frames 890 --validation
+python scripts/run.py --check
+```
+
+Após editar C++, rode novamente o primeiro comando ou passe `--build` ao iniciador. Os testes guardam imagens e relatórios em `evidence`. O log do mod fica em `local/runtime/TinyVR.log`.
+
+Para ajustar a escala e o giro, use por exemplo `python scripts/run.py --scale 0.64 --height 0.35 --turn 30 --size 2048`. A escala é expressa em unidades de jogo por metro e afeta cabeça, distância interpupilar e mãos igualmente. Reduzi-la faz o mundo parecer maior. A altura é o deslocamento vertical dos olhos em relação à origem do personagem. O tamanho é o lado da imagem interna em pixels antes do recorte por olho.
+
+Projeto independente, sem vínculo com os estúdios do jogo ou os fabricantes de hardware.

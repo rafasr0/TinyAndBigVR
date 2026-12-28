@@ -1,0 +1,87 @@
+"""Materialise the mod in a separate folder, never under the Steam tree."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import os
+import shutil
+
+from build import ROOT, LOCAL, BUILD, sha
+from isolate import isolated_executable, VR_SHA
+
+RUNTIME = LOCAL / "runtime"
+APP = RUNTIME / "bin64/TinyBigVR.exe"
+LEVELS = ("01bcliff",)
+ENTRY = b'\n-- TinyAndBigVR\ndofile("tinyvr/level.lua")\n'
+
+
+def source_folder():
+    raw = os.getenv("TINYVR_GAME")
+    if raw:
+        return Path(raw).resolve()
+    dirs = [Path(r"D:\SteamLibrary"), Path(os.environ['ProgramFiles(x86)']) / 'Steam']
+    for location in dirs:
+        path = location / 'steamapps/common/TinyAndBig'
+        if (path / 'bin64/tinyandbig.exe').is_file():
+            return path.resolve()
+    raise FileNotFoundError("Defina TINYVR_GAME com a pasta do jogo da Steam.")
+
+
+def safe_dest(path):
+    if not path.resolve().is_relative_to(RUNTIME.resolve()) or path.is_symlink():
+        raise RuntimeError("Destino fora da cópia autorizada.")
+    if path.exists() and path.is_file() and path.stat().st_nlink > 1:
+        raise RuntimeError("O destino é um link físico. Operação cancelada.")
+    path.parent.mkdir(exist_ok=True, parents=True)
+    return path
+
+
+def copy(src, dest, static=False):
+    dest = safe_dest(dest)
+    if static and dest.exists() and src.stat().st_size == dest.stat().st_size and \
+            src.stat().st_mtime_ns == dest.stat().st_mtime_ns:
+        return
+    shutil.copy2(src, dest)
+
+
+def write(rel, data):
+    path = safe_dest(RUNTIME / rel)
+    path.write_bytes(data if isinstance(data, bytes) else data.encode("utf8"))
+
+
+def prepare():
+    src = source_folder()
+    dest = RUNTIME.resolve()
+    if dest != ROOT.resolve() / 'local/runtime' or dest.is_relative_to(src) or src.is_relative_to(dest):
+        raise RuntimeError("A pasta local precisa ser independente da instalação.")
+    image = isolated_executable((src / 'bin64/tinyandbig.exe').read_bytes())
+    print("Preparando cópia da build 514136 em", dest, flush=True)
+    for f in (src / 'assets').rglob('*'):
+        if f.is_file() and not f.is_symlink() and f.resolve().is_relative_to(src):
+            copy(f, RUNTIME / f.relative_to(src), True)
+    for f in (src / 'bin64').glob('*.dll'):
+        if f.is_file() and f.resolve().is_relative_to(src):
+            copy(f, RUNTIME / 'bin64' / f.name, True)
+    write('bin64/TinyBigVR.exe', image)
+    # Steamworks development launches use the normal client and license.
+    for p in ('steam_appid.txt', 'bin64/steam_appid.txt'):
+        write(p, '205910')
+    for stage in LEVELS:
+        name = f'assets/levels/episode1/{stage}/{stage}.lua'
+        write(name, (src / name).read_bytes() + ENTRY)
+    # A standalone play area, with no long forced camera move at the start.
+    write('assets/levels/episode1/cutscenes/01bcliff/l01bStart.lua',
+          (ROOT / 'lua/cliff_start.lua').read_bytes())
+    for name in ('level.lua', 'view.lua', 'pointers.lua'):
+        copy(ROOT / 'lua' / name, RUNTIME / 'tinyvr' / name)
+    for name in ('tools.lua', 'capture.lua'):
+        copy(ROOT / 'lua' / name, RUNTIME / 'assets/scripts' / ('tinyvr_' + name))
+    for name in ('TinyVRPad.dll', 'openxr_loader.dll'):
+        copy(BUILD / name, RUNTIME / 'bin64' / name)
+    if sha(APP) != VR_SHA:
+        raise RuntimeError("A cópia do mod não passou na verificação.")
+    print('Cópia pronta. Saves locais em', RUNTIME)
+
+
+if __name__ == '__main__':
+    prepare()

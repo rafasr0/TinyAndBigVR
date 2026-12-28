@@ -1,5 +1,6 @@
 #include "headset.hpp"
 #include "visual.hpp"
+#include "audio.hpp"
 #include <xinput.h>
 #include <memory>
 #include <string_view>
@@ -12,14 +13,15 @@ namespace {
 using namespace vr;
 struct Game {
     Headset xr;
+    Listener listener;
     Tracking tracking{};
     Rig rig{};
     int eye=-1;
-    bool began=false,latched=false;
+    bool began=false,latched=false,resetPressed=false,resetQueued=false;
     float farPlane=1100, snap=30;
     int captured=0, rendered=0;
     bool pendingCenter=false, quitting=false, failed=false;
-    ULONGLONG armedAt=GetTickCount64(),exitSince=0;
+    ULONGLONG armedAt=GetTickCount64(),exitSince=0,resetSince=0;
     Game() {
         rig.origin.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
         rig.origin.eyeHeight=config("TINYVR_HEIGHT",.35f,.1f,.9f);
@@ -31,13 +33,18 @@ struct Game {
             xr.init();
         }
         if(quitting || failed) return -1;
+        resetPressed=false;
+        // Scape updates its listener from the third-person camera before
+        // this callback. Restore the last pose before waiting on OpenXR.
+        listener.sync(rig);
         if(!xr.begin(tracking)) {
-            rig.disarm();
+            rig.disarm();exitSince=resetSince=0;
             return xr.exiting?-1:0;
         }
         if(xr.recenter) {pendingCenter=true;xr.recenter=false;}
         rig.update(tracking,base,gameDirection,pendingCenter,snap);
         pendingCenter=false;
+        listener.sync(rig);
         if(rig.pad.tool!=rig.pad.previous) {
             const bool pressed=rig.pad.tool!=Tool::None;
             Tool event=pressed?rig.pad.tool:rig.pad.previous;
@@ -46,6 +53,15 @@ struct Game {
             note("frame=%d tool=%d ray=(%.3f %.3f %.3f)",xr.frameNo,int(rig.pad.tool),
                  rig.pad.ray.q.forward().x,rig.pad.ray.q.forward().y,rig.pad.ray.q.forward().z);
         }
+        if(rig.tracked[0] && rig.tracked[1] && tracking.hands[0].stickClick &&
+           tracking.hands[1].stickClick && rig.pad.tool==Tool::None) {
+            if(!resetSince)resetSince=GetTickCount64();
+            if(!resetQueued && GetTickCount64()-resetSince>700) {
+                resetPressed=resetQueued=true;
+                note("checkpoint requested frame=%d",xr.frameNo);
+                xr.vibrate(0,.44f,.06f);xr.vibrate(1,.44f,.06f);
+            }
+        } else {resetSince=0;resetQueued=false;}
         if(tracking.hands[0].secondary && rig.tracked[0] && tracking.focused) {
             if(!exitSince)exitSince=GetTickCount64();
             else if(GetTickCount64()-exitSince>1600)quitting=true;
@@ -89,6 +105,7 @@ extern "C" DWORD WINAPI GetGamepadState(DWORD i, XINPUT_STATE* state) {
     auto& p=app->rig.pad;
     g.sThumbLX=axis(p.moveX);g.sThumbLY=axis(p.moveY);
     g.sThumbRX=axis(p.cutX);g.sThumbRY=axis(p.cutY);
+    if(app->resetPressed)g.wButtons|=XINPUT_GAMEPAD_BACK;
     if(p.jump)g.wButtons|=XINPUT_GAMEPAD_A;
     if(p.tool==Tool::Laser)g.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
     if(p.tool==Tool::Rocket)g.wButtons|=XINPUT_GAMEPAD_RIGHT_SHOULDER;

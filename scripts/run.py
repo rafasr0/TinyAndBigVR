@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager, nullcontext
+import msvcrt
 from datetime import datetime
 import json
 import os
@@ -15,7 +17,28 @@ from build import ROOT, LOCAL, BUILD, BIN, build, sha
 from isolate import VR_SHA
 from prepare import RUNTIME, APP, LEVELS, copy, prepare, write
 
-SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore')
+SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit')
+
+
+@contextmanager
+def reservation():
+    # Preparation rewrites the files of the practice copy. Serialize
+    # launches even if two shortcuts are opened at the same time.
+    LOCAL.mkdir(exist_ok=True)
+    with (LOCAL / "session.lock").open("a+b") as file:
+        if not file.tell():
+            file.write(b"0")
+            file.flush()
+        file.seek(0)
+        try:
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise RuntimeError("Já existe uma sessão usando a cópia do mod.") from exc
+        try:
+            yield
+        finally:
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def steam_profiles():
@@ -145,7 +168,10 @@ def run(args):
         expected = args.frames - (max(0, min(48, args.frames) - 42) if args.scene == 'loss' else 0)
         if lines:
             print(lines[-1])
-        if not lines or f"end frames={args.frames} stereo={expected} errors=0 " not in lines[-1]:
+        if args.scene == 'quit':
+            if 'held exit received' not in lines or "errors=0" not in lines[-1]:
+                result = result or 22
+        elif not lines or f"end frames={args.frames} stereo={expected} errors=0 " not in lines[-1]:
             result = result or 22
     if result:
         print("Falha ao executar o mod.", hex(result & 0xffffffff))
@@ -182,7 +208,9 @@ def parse():
 
 if __name__ == '__main__':
     try:
-        sys.exit(run(parse()))
+        args = parse()
+        with nullcontext() if args.check else reservation():
+            sys.exit(run(args))
     except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as exc:
         print("Erro ao iniciar o TinyAndBigVR.", exc, file=sys.stderr)
         sys.exit(1)

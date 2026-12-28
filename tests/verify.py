@@ -7,6 +7,7 @@ read back by the runtime from the D3D11 textures.
 from __future__ import annotations
 
 import argparse
+from hashlib import sha256
 import math
 from math import cos, sin, tan
 from pathlib import Path
@@ -32,6 +33,7 @@ def test_image_guard(stock):
     source = stock.read_bytes()
     result = isolated_executable(source)
     require(result != source and len(result) == len(source), "Invalid local image")
+    require(sha256(result).hexdigest() == VR_SHA, "Unexpected practice executable")
     require(b'TinyVRPad.dll\0' in result and b'XINPUT1_3.dll\0' not in result, "Input module")
     for wrong in (b"", source[:-1], result):
         try:
@@ -153,12 +155,29 @@ def verify(folder, case):
     elif case == 'rocket':
         require('ROCKET' in actions and text.count('tool=3 ') == 2 and final, "Missing second ignition")
         require(final[0][0] < rocks[0][0] - 1., "No rocket thrust")
+        # The native onomatopoeia can appear directly against the headset,
+        # blocking the tool with a solid black glyph. Check both views.
+        for side in "LR":
+            image = Bitmap(folder / f'eye-0216-{side}.bmp')
+            samples = [max(image.rgb(x, y)) for x in range(0, image.w, 8) for y in range(0, image.h, 8)]
+            require(sum(v < 9 for v in samples) < .025*len(samples), f"Rocket view obstructed at {side}")
     elif case == 'walk':
         require(end[2] > start[2]+1 and end[0] < start[0]-.5, "Incorrect locomotion")
         require(max(x[2][1] for x in state.values()) > start[1]+.65, "No jump")
     elif case == 'turn':
         yaw = math.degrees(math.atan2(start[0]-end[0], end[2]-start[2]))
         require(abs(yaw-30.) < 3., f'Wrong snap direction {yaw:.1f}')
+    elif case in ('bridge', 'pyramid'):
+        require('area=' + AREAS[case] in text and math.dist(start, end) > 1., "Area not playable")
+        require(max(x[2][1] for x in state.values()) > end[1]+.65, "No jump in additional area")
+    elif case == 'fall':
+        require('DEAD' in actions and state[max(state)][0] == 'idle', "Missing respawn")
+        require(math.dist(start, end) < .35, "Camera stranded after respawn")
+    elif case == 'reset':
+        require(text.count("checkpoint requested") == 1 and math.dist(start, end) < .35 and
+                math.dist(start, state[120][2]) > 1., "Checkpoint reset did not return the player")
+    elif case == 'quit':
+        require('held exit received' in log, "Controller exit did not close the session")
     elif case == 'loss':
         require(text.count('tool=1 ') == 1 and 'frame=23 tool=0 ' in text, "Unintended repeat after tracking loss")
         require('end frames=118 stereo=112 errors=0 ' in log and 'CUT' not in actions, 'Tracking loss')
@@ -167,17 +186,23 @@ def verify(folder, case):
     print('PASS', case, folder.name, f'objects={initial}->{count}')
 
 
+AREAS = {"bridge": "02bridge", "pyramid": "04pyramid"}
 CASES = {
     "still": (28, "9"),
     "tracking": (90, "9,25,42,62,78"),
     "loss": (118, "10,25,50,62,73"),
     "cut": (294, "9,135,186,275"),
     "vertical": (294, "9,135,186,275"),
-    "rope": (345, "9,157,250"),
+    "rope": (405, "9,157,283,385"),
     "tug": (345, "9,157,250"),
     "rocket": (380, "9,216,356"),
     "walk": (260, "9,174,240"),
     "turn": (179, "9,120"),
+    "reset": (390, "9,120,360"),
+    "fall": (720, "9,200,690"),
+    "bridge": (242, "11,174,230"),
+    "pyramid": (242, "11,174,230"),
+    "quit": (320, "9,60"),
 }
 
 
@@ -193,15 +218,17 @@ def main():
         frames, shots = CASES[case]
         print('Testing', case, flush=True)
         folder = ROOT / 'evidence'
-        before = set(folder.glob('*-' + case))
+        scene = 'walk' if case in AREAS else case
+        before = set(folder.glob('*-' + scene))
         command = [sys.executable, str(ROOT / 'scripts/run.py'), '--lab', '--validation',
-                   '--scene', case, '--size', str(args.size), '--frames', str(frames),
+                   '--scene', scene, '--level', AREAS.get(case, '01bcliff'),
+                   '--size', str(args.size), '--frames', str(frames),
                    '--shots', shots, '--timeout', '60']
         proc = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if proc.returncode:
             print(proc.stdout.decode(errors="replace"))
             raise RuntimeError("The game did not finish the test")
-        after = set(folder.glob('*-' + case)) - before
+        after = set(folder.glob('*-' + scene)) - before
         require(len(after) == 1, "Missing test output")
         verify(after.pop(), case)
         require(sha(stock) == STOCK_SHA, "The installed game changed")

@@ -69,7 +69,8 @@ float arc(float a,float b,float x) {
 // still goes through OpenXR actions and the normal in-game controls.
 float trigger(int side) {
     if(scenario=="tour")return side?frame>=300 && frame<396:frame>=600 && frame<839;
-    if(scenario=="rope" || scenario=="tug")return side==0 && frame>=38 && frame<258;
+    if(scenario=="rope")return side==0 && frame>=38 && frame<326;
+    if(scenario=="tug")return side==0 && frame>=38 && frame<258;
     if(scenario=="loss")return side==1 && frame>15 && frame<90;
     if(scenario=="demo" && side==0)return frame>=275 && frame<437;
     if(scenario=="demo" || scenario=="cut" || scenario=="vertical")return side==1 && frame>=80 && frame<146;
@@ -356,9 +357,36 @@ XR_FN(xrLocateViews)(XrSession,const XrViewLocateInfo* info,XrViewState* st,uint
     }
     return XR_SUCCESS;
 }
+// The listener supplied by the game should receive the head pose even
+// when the controller (and therefore the gameplay camera) aims elsewhere.
+static bool audioMatches() {
+    if(scenario!="tracking" || frame!=42)return true;
+    HMODULE lib=GetModuleHandleW(L"OpenAL32.dll");
+    if(!lib)return true;
+    using Get=void(__cdecl*)(int,float*);
+    using Ctx=void*(__cdecl*)();
+    auto context=reinterpret_cast<Ctx>(GetProcAddress(lib,"alcGetCurrentContext"));
+    auto get=reinterpret_cast<Get>(GetProcAddress(lib,"alGetListenerfv"));
+    if(!context || !get || !context())return true;
+    float p[3]{},r[6]{};get(0x1004,p);get(0x100f,r);
+    log("listener ",frame," ",p[0],",",p[1],",",p[2]," forward ",r[0],",",r[1],",",r[2]);
+    // Neutral forward for 01bcliff is +Z. Absolute position varies
+    // slightly as the player's feet settle on the first physics tick.
+    const auto rot=Quat::axis(Y,pi)*head().q;
+    return (rot.forward()-Vec{r[0],r[1],r[2]}).length()<.005f &&
+           (rot.up()-Vec{r[3],r[4],r[5]}).length()<.005f &&
+           (Vec{35.083f,-122.63f,57.353f}-Vec{p[0],p[1],p[2]}).length()<.085f;
+}
 XR_FN(xrEndFrame)(XrSession,const XrFrameEndInfo* info){
     if(phase!=2 || info->displayTime!=timeNow())return invalid("end frame");
     phase=0;
+    if(!audioMatches())return invalid("audio listener did not follow the head");
+    if(scenario=="quit" && !info->layerCount) {
+        if(frame<18 || Clock::now()-start<std::chrono::milliseconds(1500))
+            return invalid("premature exit");
+        log("held exit received");
+        return XR_SUCCESS;
+    }
     if(scenario=="loss" && frame>=43 && frame<=48){
         if(info->layerCount!=0)return invalid("invalid tracking submitted");
     } else {
@@ -436,14 +464,17 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
     auto& name=actions.at(info->action);
     out->currentState=i==1 && ((rocket && name=="secondary") ||
         (name=="primary" && scenario=="walk" && frame>148 && frame<162));
+    if(scenario=="quit" && i==0 && frame>=18 && name=="secondary")out->currentState=XR_TRUE;
+    if(scenario=="reset" && frame>=130 && frame<235 && name=="stickclick")out->currentState=XR_TRUE;
     return XR_SUCCESS;
 }
 XR_FN(xrGetActionStateVector2f)(XrSession,const XrActionStateGetInfo* info,XrActionStateVector2f* out){
     out->isActive=XR_TRUE;out->currentState={};
     if(!hand(info->subactionPath)){
+        if(scenario=="reset" && frame>22 && frame<100)out->currentState.y=.75f;
         if(scenario=="fall" && frame>14 && frame<135)out->currentState.x=-1.f;
         if(scenario=="explore" && frame>=18 && frame<139)out->currentState.y=.66f;
-        if(scenario=="rope" && frame>128 && frame<211)out->currentState.y=-.74f;
+        if(scenario=="rope" && frame>128 && frame<275)out->currentState.y=-.74f;
         if(scenario=="walk" && frame>=20 && frame<84)out->currentState.y=.72f;
         if(scenario=="walk" && frame>=94 && frame<135)out->currentState.x=.73f;
         if(scenario=="turn" && frame>=52 && frame<111)out->currentState.y=.68f;

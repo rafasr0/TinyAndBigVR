@@ -54,6 +54,20 @@ def write(rel, data):
     path.write_bytes(data if isinstance(data, bytes) else data.encode("utf8"))
 
 
+def stereo_letters(source: bytes) -> bytes:
+    # Comic words in the stock third-person camera can spawn at the hand.
+    # Scale the whole word about its origin before it reaches the eyes.
+    # Using one depth per word avoids slicing through individual letters.
+    body, end, tail = source.rpartition(b'}')
+    if not end or tail.strip() or not all(field in body for field in (b'outPosition', b'modelViewProjectionMatrix')):
+        raise ValueError("Efeito de texto incompatível com a versão do mod.")
+    return body + b"""
+  float4 vrOrigin = mul(modelViewProjectionMatrix, float4(0,0,0,1));
+  float vrWeight = smoothstep(2.25, 6.5, vrOrigin.w);
+  outPosition = lerp(vrOrigin, outPosition, vrWeight);
+""" + end + tail
+
+
 def prepare():
     src = source_folder()
     dest = RUNTIME.resolve()
@@ -67,6 +81,8 @@ def prepare():
     for f in (src / 'bin64').glob('*.dll'):
         if f.is_file() and f.resolve().is_relative_to(src):
             copy(f, RUNTIME / 'bin64' / f.name, True)
+    words = 'assets/shaders/blop_vp.cg'
+    write(words, stereo_letters((src / words).read_bytes()))
     write('bin64/TinyBigVR.exe', image)
     # Steamworks development launches use the normal client and license.
     for p in ('steam_appid.txt', 'bin64/steam_appid.txt'):

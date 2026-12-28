@@ -3,6 +3,12 @@ EXPORTS
     GetGamepadState @2
     SetGamepadVibration @3
     tb_start
+    tb_entry
+    tb_route
+    tb_leave
+    tb_film
+    tb_pick
+    tb_story
     tb_begin
     tb_eye
     tb_draw

@@ -9,16 +9,11 @@ import shutil
 
 from build import ROOT, LOCAL, BUILD, sha
 from isolate import isolated_executable, VR_SHA
+import campaign
+from campaign import LEVELS
 
 RUNTIME = LOCAL / "runtime"
 APP = RUNTIME / "bin64/TinyBigVR.exe"
-INTROS = {
-    '01bcliff': 'l01bStart.lua',
-    '02bridge': 'l02_cut01_intro.lua',
-    '04pyramid': 'l04_start.lua',
-}
-LEVELS = tuple(INTROS)
-ENTRY = b'\n-- TinyAndBigVR\ndofile("tinyvr/level.lua")\n'
 
 
 def source_folder():
@@ -121,28 +116,11 @@ def prepare():
     # Steamworks development launches use the normal client and license.
     for p in ('steam_appid.txt', 'bin64/steam_appid.txt'):
         write(p, '205910')
-    for stage in LEVELS:
-        name = f'assets/levels/episode1/{stage}/{stage}.lua'
-        write(name, (src / name).read_bytes() + ENTRY)
-        # Keep environment, object and trigger setup from the owner's
-        # files. Enter at the point where camera control normally returns.
-        intro = f'assets/levels/episode1/cutscenes/{stage}/{INTROS[stage]}'
-        if stage == '01bcliff':
-            write(intro, (ROOT / 'lua/cliff_start.lua').read_bytes())
-        else:
-            data = (src / intro).read_bytes()
-            prefix, split, _ = data.partition(b'scenario:slipIntoCutsceneCamera')
-            if not split or b'scenario:startDark()' not in prefix:
-                raise RuntimeError('Introdução incompatível em ' + stage)
-            prefix = prefix.replace(b'scenario:freeze()', b'').replace(
-                b'scenario:startDark()', b'scenario:startBright()').replace(
-                b'scenario:setTinyCameraDistance(0)', b'')
-            if stage == '02bridge':
-                prefix += b'\nscenario:warp("tiny","navpoint05",true)\n'
-            write(intro, prefix + (ROOT / 'lua/explore.lua').read_bytes())
+    for dest, data in campaign.files(src):
+        write(dest, data)
     for name in ('level.lua', 'view.lua', 'pointers.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'tinyvr' / name)
-    for name in ('tools.lua', 'capture.lua'):
+    for name in ('tools.lua', 'capture.lua', 'film.lua', 'route.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'assets/scripts' / ('tinyvr_' + name))
     for name in ('TinyVRPad.dll', 'openxr_loader.dll'):
         copy(BUILD / name, RUNTIME / 'bin64' / name)

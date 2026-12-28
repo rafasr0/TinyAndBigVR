@@ -4,23 +4,28 @@ local function native(name)
 end
 local start, begin, stop = native("start"), native("begin"), native("stop")
 local note, aim, finish = native("note"), native("aim"), native("finish")
+local entry, leave = native("entry"), native("leave")
 local before, after = initLevel, postInitWorldModel
 local originalUpdate = rawget(_G,"updateLevel")
 local originalClose = rawget(_G,"deinitLevel")
-local view, closed, diagnose, trace
+local catalog = dofile("tinyvr/catalog.lua")
+local view, closed, diagnose, trace, speed, moving, index
 
 function initLevel(level)
   before(level)
-  -- The lab has no keyboard. Input begins only after postInitWorldModel.
-  settings.game.loadingscreen.pressakey = false
+  level.statisticsVisible = false
 end
 
 function postInitWorldModel(level)
   if after then after(level) end
   local actor = level.worldModel:getTiny()
-  -- Use the engine's practice mode to keep this area out of highscores.
   actor.playerProgress.cheated = true
-  start()
+  for i,area in ipairs(catalog) do
+    if area[1]==level.name then index=i end
+  end
+  assert(index,"Fase fora do catálogo VR")
+  start(index,catalog[index][5])
+  for _,area in ipairs(catalog) do entry(unpack(area)) end
   if os.getenv("TINYVR_DIAGNOSTICS") == "1" then
     diagnose = dofile("tinyvr/diagnostics.lua")(note,native("stats"))
   end
@@ -31,6 +36,50 @@ local function shutdown()
     closed = true
     stop()
   end
+end
+
+local function change(level,id)
+  local area=assert(catalog[id],"Destino desconhecido")
+  local manager=StageManager.instance()
+  local collection=assert(manager:getStageByName("retro"))
+  local nextStage
+  if area[6]==2 then
+    collection.nextLevel=area[1]
+    nextStage=collection
+  else
+    nextStage=assert(manager:getStageByName(area[1]))
+  end
+  note("change "..level.name.." -> "..area[1])
+  moving=true
+  leave()
+  -- The active retro puzzle and its parent both own scene resources.
+  -- Deactivate the child first, including on a retry of the same puzzle.
+  manager:deactivateStage(level)
+  if catalog[index][6]==2 then manager:deactivateStage(collection) end
+  manager:activateStage(nextStage)
+end
+
+local function playView(level,actor)
+  local x,y,z,u,v,w = aim()
+  if x and w then
+    local p = Vector(x,y,z)
+    local camera=level.camera
+    camera.translation = p
+    local up = math.abs(v) > .9999 and Vector.AXIS_Z or Vector.AXIS_Y
+    camera:lookAt(p + Vector(u,v,w), up)
+  end
+  local shown={}
+  for _,child in pairs(actor.node.children) do
+    if not child.hidden then
+      shown[#shown+1]=child
+      child.hidden=true
+    end
+  end
+  actor.cameraShakeController.amplitude=0
+  local restore=trace(actor)
+  view(false)
+  if restore then restore() end
+  for _,child in ipairs(shown) do child.hidden=false end
 end
 
 local function frame(level)
@@ -45,35 +94,37 @@ local function frame(level)
   local body = actor.node.translationAbsolute
   local camera = level.camera
   local dir = camera.direction
-  local status = begin(body.x,body.y,body.z,dir.x,dir.y,dir.z,camera.farPlane,
+  local status,paused,movie,target = begin(body.x,body.y,body.z,dir.x,dir.y,dir.z,camera.farPlane,
                        actor:stateIs(Tiny.STATE_ROCKET) and 1 or 0,
-                       actor:stateIs(Tiny.STATE_CUT) and 1 or 0)
+                       actor:stateIs(Tiny.STATE_CUT) and 1 or 0,
+                       actor:stateIs(Tiny.STATE_CUTSCENE) and 1 or 0)
   if status < 0 then
     shutdown()
     os.exit(status == -1 and 0 or 21)
   end
   if status == 0 then return end
-  local x,y,z,u,v,w = aim()
-  if x and w then
-    -- Only the gameplay camera picks a target. The two view cameras are
-    -- independent and are never fed back into the aiming state machine.
-    local p = Vector(x,y,z)
-    camera.translation = p
-    local up = math.abs(v) > .9999 and Vector.AXIS_Z or Vector.AXIS_Y
-    camera:lookAt(p + Vector(u,v,w), up)
+  -- Only stop the level clock. The compositor and tracked input keep running.
+  if paused==1 and not speed then
+    speed=level.timeFactor
+    level.timeFactor=0
+    note("pause "..level.name)
+  elseif paused==0 and speed then
+    level.timeFactor=speed
+    speed=nil
+    note("resume "..level.name)
   end
-  for _,child in pairs(actor.node.children) do child.hidden=true end
-  actor.cameraShakeController.amplitude=0
-  local restore=trace(actor)
-  view()
-  if restore then restore() end
+  if movie==1 then view(true) else playView(level,actor) end
   assert(finish()==1,"Falha ao entregar as duas vistas.")
   if diagnose then diagnose(level,actor) end
+  if target~=0 then
+    if speed then level.timeFactor=speed end
+    change(level,target)
+  end
 end
 
 function updateLevel(level)
-  if closed then return end
-  if originalUpdate then originalUpdate(level) end
+  if closed or moving then return end
+  if originalUpdate and not speed then originalUpdate(level) end
   local ok, errorText = pcall(frame,level)
   if not ok then
     note("ERROR "..tostring(errorText))
@@ -83,6 +134,6 @@ function updateLevel(level)
 end
 
 function deinitLevel(level)
-  shutdown()
+  if not moving then shutdown() end
   if originalClose then originalClose(level) end
 end

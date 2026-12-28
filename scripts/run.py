@@ -14,9 +14,10 @@ import winreg
 
 from build import ROOT, LOCAL, BUILD, BIN, build, sha
 from isolate import VR_SHA
+import campaign
 from prepare import RUNTIME, APP, LEVELS, copy, prepare, private_path, reservation, write
 
-SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit')
+SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore', 'reset', 'quit', 'menu', 'pointer', 'journey', 'film', 'stages', 'ending')
 
 
 def steam_profiles():
@@ -124,12 +125,26 @@ def play(args, lab, env):
     if args.lab:
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = 0
-    cmd = [str(APP), '--level=' + args.level, '--dialog=false', '--sleep=false']
+    cmd = [str(APP), '--level=' + campaign.stage(args.level), '--dialog=false', '--sleep=false']
     with private_path(RUNTIME / "console.log").open('wb') as stdout:
         with subprocess.Popen(cmd, env=env, cwd=RUNTIME, stdout=stdout, stderr=subprocess.STDOUT,
                               startupinfo=startup) as process:
             try:
-                return process.wait(timeout=args.timeout if lab else None)
+                if args.lab:
+                    # A fatal Lua exception can leave a modal support prompt
+                    # behind after Scape has shut down. Never accept that
+                    # prompt or leave an unattended lab run waiting on it.
+                    for _ in range(max(0, args.timeout-1)):
+                        try:
+                            return process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            with (RUNTIME / "logfile.txt").open("rb") as log:
+                                log.seek(max(0, log.seek(0, 2)-32768))
+                                tail = log.read()
+                            if b'KERNEL_ERROR' in tail or b'[main:54:error]' in tail:
+                                print("O motor encerrou com erro. Consulte logfile.txt.", flush=True)
+                                raise
+                return process.wait(timeout=1 if args.lab else args.timeout if lab else None)
             except (subprocess.TimeoutExpired, KeyboardInterrupt):
                 if process.poll() is None:
                     process.terminate()
@@ -141,8 +156,14 @@ def play(args, lab, env):
 def run(args):
     lab = args.lab or args.preview
     env = dict(os.environ)
-    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT"):
+    for k in ("TINYVR_LAB", "TINYVR_DIAGNOSTICS", "TINYVR_OUT", "TINYVR_RETRO", "TINYVR_MENU", "TINYVR_STORY"):
         env.pop(k, None)
+    if args.level in campaign.RETRO:
+        env["TINYVR_RETRO"] = args.level
+    if args.menu:
+        env["TINYVR_MENU"] = "1"
+    if args.story:
+        env["TINYVR_STORY"] = "1"
     required = ['check_xr.exe', 'openxr_loader.dll']
     if not args.check:
         required.append('TinyVRPad.dll')
@@ -188,7 +209,8 @@ def run(args):
         env.update(APPDATA=str(state), LOCALAPPDATA=str(state))
     write("TinyVR.log", "")
     write("logfile.txt", "")
-    print("Carregando a área de teste...", flush=True)
+    label = "Menu VR" if args.menu else campaign.AREAS[args.level].title
+    print("Carregando", label, flush=True)
     before = steam_profiles()
     try:
         with simulation_save() if lab else nullcontext():
@@ -244,7 +266,10 @@ def parse():
     group.add_argument("--preview", action="store_true", help="demonstração local no monitor")
     parser.add_argument("--build", action="store_true", help="recompilar o código alterado")
     parser.add_argument("--check", action="store_true", help="somente identificar o runtime OpenXR")
-    parser.add_argument("--level", choices=LEVELS, default=LEVELS[0])
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument("--level", choices=LEVELS, default=campaign.TITLE)
+    start.add_argument("--menu", action="store_true", help="abrir o menu em VR")
+    parser.add_argument("--story", action="store_true", help="manter as aberturas originais no telão")
     parser.add_argument("--scene", choices=SCENES, default='demo')
     parser.add_argument("--validation", action="store_true")
     parser.add_argument("--size", type=int)

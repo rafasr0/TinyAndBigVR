@@ -1,5 +1,5 @@
 #include "common.hpp"
-#include "visual.hpp"
+#include "gl_state.hpp"
 
 // Original models in millimetres. +X is right, +Y up, +Z down the barrel.
 // Keep the entire draw inside the scene's own depth pass and restore the
@@ -12,42 +12,6 @@ constexpr Color ink=0x201c26, seal=0x392f34, rubber=0x443945,
     gold=0xffbf47, blue=0x138498, jade=0x23c5c7, cyan=0x38fbff, snow=0xedffff,
     rust=0x994327, orange=0xee672c, red=0xe53528, wine=0x8a2e32, leather=0x815138;
 
-struct State {
-    PFNGLUSEPROGRAMPROC use=glproc<PFNGLUSEPROGRAMPROC>("glUseProgram");
-    PFNGLACTIVETEXTUREPROC texture=glproc<PFNGLACTIVETEXTUREPROC>("glActiveTexture");
-    GLint program{},active{},mode{};
-    State(float tangent,float farPlane) {
-        glGetIntegerv(GL_CURRENT_PROGRAM,&program);
-        glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
-        glGetIntegerv(GL_MATRIX_MODE,&mode);
-        glPushAttrib(GL_ALL_ATTRIB_BITS);
-        use(0);
-        glDisable(GL_VERTEX_PROGRAM_ARB);glDisable(GL_FRAGMENT_PROGRAM_ARB);
-        glDisable(GL_CULL_FACE);glDisable(GL_LIGHTING);glDisable(GL_FOG);
-        glDisable(GL_BLEND);glDisable(GL_ALPHA_TEST);glDisable(GL_STENCIL_TEST);
-        glDisable(GL_SCISSOR_TEST);glDisable(GL_POLYGON_OFFSET_FILL);
-        glDisable(GL_COLOR_LOGIC_OP);glDisable(GL_FRAMEBUFFER_SRGB);
-        GLint n=0;glGetIntegerv(GL_MAX_TEXTURE_UNITS,&n);
-        for(int i=0;i<n;i++){
-            texture(GL_TEXTURE0+i);
-            glDisable(GL_TEXTURE_1D);glDisable(GL_TEXTURE_2D);glDisable(GL_TEXTURE_3D);
-            glDisable(GL_TEXTURE_CUBE_MAP);glDisable(GL_TEXTURE_RECTANGLE);
-        }
-        texture(GL_TEXTURE0);
-        glEnable(GL_DEPTH_TEST);glDepthMask(GL_TRUE);glDepthFunc(GL_LEQUAL);
-        glDepthRange(0,1);glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);
-        glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);glShadeModel(GL_FLAT);
-        glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();
-        double bound=nearPlane*tangent;
-        glFrustum(-bound,bound,-bound,bound,nearPlane,farPlane);
-        glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
-    }
-    ~State() {
-        glMatrixMode(GL_MODELVIEW);glPopMatrix();
-        glMatrixMode(GL_PROJECTION);glPopMatrix();
-        glMatrixMode(mode);glPopAttrib();use(program);texture(active);
-    }
-};
 
 inline void color(Color c,float light=1.f,float alpha=1.f) {
     float f=light/255.f;
@@ -375,13 +339,14 @@ struct Pointer {
 }
 void drawTools(const Rig& r,int eye,float farPlane) {
     if(!r.tracked[0] && !r.tracked[1])return;
-    State state(r.projection[eye].tangent,farPlane);
+    RenderState state(r.projection[eye].tangent,farPlane);
     auto& view=r.eyes[eye];
     for(int i=0;i<2;i++)if(r.tracked[i]) {
         Painter pen(r.aim[i],view,r.origin.scale);
         bool rocket=!r.cutting && (r.pad.rocketMode || r.pad.tool==Tool::Rocket);
         bool active=i?r.pad.tool==Tool::Laser || r.pad.tool==Tool::Rocket:r.pad.tool==Tool::Rope;
         pen.glove(i?1.f:-1.f,active,i?(rocket?red:jade):orange);
+        if(!r.equipped(i))continue;
         if(!i)pen.hook(active,r.pad.pull);
         else if(rocket)pen.rocket(active);
         else pen.laser(active || r.cutting,r.cutting?1.f:std::hypot(r.pad.cutX,r.pad.cutY));
@@ -391,7 +356,7 @@ void drawTools(const Rig& r,int eye,float farPlane) {
     glDepthMask(GL_FALSE);
     glBegin(GL_QUADS);
     Pointer pointer{view};
-    for(int i=0;i<2;i++)if(r.tracked[i])pointer.draw(r,i);
+    for(int i=0;i<2;i++)if(r.tracked[i] && r.equipped(i))pointer.draw(r,i);
     glEnd();
 }
 }

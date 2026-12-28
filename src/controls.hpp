@@ -19,6 +19,8 @@ struct Rig {
     std::array<Vec,2*spans+1> line{};
     std::array<bool,2*spans+1> pointValid{};
     bool rocketArmed=false,cutting=false;
+    int available=7;
+    bool equipped(int hand) const {return (available & (hand?5:2))!=0;}
     Origin origin;
     Pose eyes[2],aim[2],grips[2];
     bool tracked[2]{};
@@ -88,9 +90,11 @@ struct Rig {
         Tool old=pad.tool;
         Pose oldRay=pad.ray;
         pad={};pad.previous=old;
-        pad.rocketMode=rocketArmed || right.squeeze>.55f || right.secondary;
-        const bool useLeft=leftReady && left.trigger>(old==Tool::Rope?.35f:.62f);
-        const bool useRight=rightReady && (right.trigger>((old==Tool::Laser || old==Tool::Rocket)?.35f:.62f) || right.secondary);
+        pad.rocketMode=(available&4) && (rocketArmed || right.squeeze>.55f || right.secondary);
+        const bool useLeft=equipped(0) && leftReady && left.trigger>(old==Tool::Rope?.35f:.62f);
+        const float threshold=(old==Tool::Laser || old==Tool::Rocket)?.35f:.62f;
+        const bool useRight=rightReady && ((right.trigger>threshold && (pad.rocketMode || (available&1)))
+                                        || (right.secondary && (available&4)));
         if(old==Tool::Rope && useLeft) pad.tool=Tool::Rope;
         else if((old==Tool::Laser || old==Tool::Rocket) && useRight) pad.tool=old;
         else if(old==Tool::None) {

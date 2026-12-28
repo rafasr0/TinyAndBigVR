@@ -119,6 +119,8 @@ def build(lab=False):
         link('TinyVRLab.dll', [ROOT/'tests/runtime.cpp'], common)
         link('math_tests.exe', [ROOT/'tests/math_tests.cpp'], [])
         link('gestures.exe', [ROOT/'tests/gestures.cpp'], [])
+        link('panel_tests.exe', [ROOT/'tests/panel_tests.cpp'], [])
+        invoke(BUILD / 'panel_tests.exe')
         invoke(BUILD / 'math_tests.exe')
         invoke(BUILD / 'gestures.exe')
     print("Compilação concluída em", BUILD)

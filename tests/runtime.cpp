@@ -2,6 +2,7 @@
 // It owns real D3D11 swapchains, reads the frames presented by the game and
 // checks ordering and dimensions. No driver or registry changes.
 #include "common.hpp"
+#include "panel_input.hpp"
 #include <openxr/openxr_loader_negotiation.h>
 #include <deque>
 #include <unordered_map>
@@ -87,6 +88,7 @@ float arc(float a,float b,float x) {
 // Longer sequence for an eye-level desktop walkthrough. All interaction
 // still goes through OpenXR actions and the normal in-game controls.
 float trigger(int side) {
+    if(auto ui=MenuInput(scenario,frame);ui.active)return ui.trigger[side];
     if(scenario=="device")return side?frame>=42 && frame<=52:frame>=29 && frame<=37;
     if(scenario=="tour")return side?frame>=300 && frame<396:frame>=600 && frame<839;
     if(scenario=="rope")return side==0 && frame>=38 && frame<326;
@@ -105,6 +107,8 @@ float aimedX(int side) {
     return scenario=="vertical"?0.f:sweep;
 }
 Pose head() {
+    if(auto ui=MenuInput(scenario,frame);ui.active)
+        return {{ui.lean,1.60f,0},Quat::axis(Z,ui.tilt)};
     if(scenario=="device") {
         float t=smooth(64,80,frame);
         return {{.135f*t,1.60f,0},Quat::axis(Z,-.16f*t)};
@@ -132,6 +136,7 @@ Pose head() {
             Quat::axis(Y,-.21f*k)*Quat::axis(X,.125f*k)*Quat::axis(Z,.09f*k)};
 }
 Pose tracked(int side,bool grip) {
+    if(auto ui=MenuInput(scenario,frame);ui.active)return ui.handPose(side,grip);
     float sideSign=side?1.f:-1.f;
     if(scenario=="device") {
         Vec p{.24f*sideSign,1.32f,-.44f};
@@ -567,6 +572,11 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
     if(scenario=="tour")rocket=(frame>=920 && frame<937) || (frame>=1060 && frame<1195);
     if(scenario=="device")rocket=frame>=56 && frame<=63;
     auto& name=actions.at(info->action);
+    if(auto ui=MenuInput(scenario,frame);ui.active){
+        out->currentState=(name=="primary" && (i?ui.a:ui.x)) ||
+                          (name=="secondary" && (i?ui.b:ui.y));
+        return XR_SUCCESS;
+    }
     out->currentState=i==1 && ((rocket && name=="secondary") ||
         (name=="primary" && scenario=="walk" && frame>148 && frame<162));
     if(scenario=="quit" && i==0 && frame>=18 && name=="secondary")out->currentState=XR_TRUE;
@@ -576,6 +586,7 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
 XR_FN(xrGetActionStateVector2f)(XrSession,const XrActionStateGetInfo* info,XrActionStateVector2f* out){
     out->isActive=XR_TRUE;out->currentState={};
     if(!hand(info->subactionPath)){
+        if(auto ui=MenuInput(scenario,frame);ui.active)out->currentState.y=ui.walk;
         if(scenario=="reset" && frame>22 && frame<100)out->currentState.y=.75f;
         if(scenario=="fall" && frame>14 && frame<135)out->currentState.x=-1.f;
         if(scenario=="explore" && frame>=18 && frame<139)out->currentState.y=.66f;

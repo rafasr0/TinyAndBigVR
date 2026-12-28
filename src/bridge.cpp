@@ -1,5 +1,6 @@
 #include "headset.hpp"
 #include "visual.hpp"
+#include "board.hpp"
 #include "audio.hpp"
 #include "gestures.hpp"
 #include <xinput.h>
@@ -17,34 +18,87 @@ struct Game {
     Listener listener;
     Tracking tracking{};
     Rig rig{};
+    Panel panel;
+    Board board;
     int eye=-1;
     Shortcuts shortcuts{};
     bool began=false,latched=false,resetPressed=false;
-    float farPlane=1100, snap=30;
-    int captured=0, rendered=0;
+    float farPlane=1100;
+    int captured=0, rendered=0,notice=-1,scheduled=0;
     bool pendingCenter=false, quitting=false, failed=false;
-    ULONGLONG armedAt=GetTickCount64();
+    bool cinema=false,firstPlay=true,block=false,departing=false,homeNext=false;
+    uint64_t now=0;
+    Edge advance;
+    bool advancePressed=false;
     Game() {
-        rig.origin.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
-        rig.origin.eyeHeight=config("TINYVR_HEIGHT",.35f,.1f,.9f);
-        snap=config("TINYVR_TURN",30.f,10.f,90.f);
+        panel.scale=config("TINYVR_SCALE",.64f,.35f,1.4f);
+        panel.height=config("TINYVR_HEIGHT",.35f,.1f,.9f);
+        panel.snap=config("TINYVR_TURN",30.f,10.f,90.f);
+        panel.story=config("TINYVR_STORY",0,0,1)>0;
+        panel.last=int(config("TINYVR_LAST",0,0,100));
+        homeNext=config("TINYVR_MENU",0,0,1)>0;
     }
-    int frame(Vec base, Vec gameDirection) {
+    void enter(int stage,int mask) {
+        board.clear();
+        advance={};advancePressed=false;
+        rig=Rig{};rig.origin.scale=panel.scale;rig.origin.eyeHeight=panel.height;
+        rig.available=mask;
+        panel.enter(stage,homeNext);panel.entries.clear();
+        homeNext=false;firstPlay=true;cinema=false;departing=false;
+        block=true;resetPressed=latched=false;shortcuts={};
+        notice=-1;scheduled=0;
+        note("stage index=%d frame=%d tools=%d title=%d story=%d",stage,xr.frameNo,mask,panel.open(),panel.story);
+    }
+    int frame(Vec base,Vec gameDirection,bool movie) {
         if(!began) {
             began=true;
             xr.init();
         }
-        if(quitting || failed) return -1;
+        if(quitting || failed)return -1;
         resetPressed=false;
-        // Scape updates its listener from the third-person camera before
-        // this callback. Restore the last pose before waiting on OpenXR.
         listener.sync(rig);
         if(!xr.begin(tracking)) {
-            rig.disarm();shortcuts={};
+            rig.disarm();shortcuts={};panel.lost();block=true;advance={};advancePressed=false;
             return xr.exiting?-1:0;
         }
+        now=GetTickCount64();
         if(xr.recenter) {pendingCenter=true;xr.recenter=false;}
-        rig.update(tracking,base,gameDirection,pendingCenter,snap);
+        const bool wasOpen=panel.open(),wasFilm=cinema;
+        const auto wasPage=panel.page;
+        cinema=movie || panel.entry(panel.active).group==3;
+        if(cinema && (!wasFilm || pendingCenter))board.anchorScreen(tracking);
+        if(cinema!=wasFilm)note("cinema=%d frame=%d",cinema,xr.frameNo);
+        panel.update(tracking,now,pendingCenter);
+        if(scheduled){panel.target=scheduled;scheduled=0;}
+        if(panel.target) {
+            if(panel.target<0){homeNext=true;panel.target=panel.first(1)+1;panel.story=false;}
+            if(!panel.valid(panel.target))throw std::logic_error("Destino fora do catalogo");
+            if(!wasOpen || panel.pendingAnchor)panel.plane=horizon(tracking,Panel::distance,Panel::drop);
+            note("load from=%d to=%d frame=%d",panel.active,panel.target,xr.frameNo);
+        }
+        if(wasPage!=panel.page || panel.changed || panel.buzz>=0 || (panel.open() && xr.frameNo==1))
+            note("menu page=%d choice=%d frame=%d hand=%d snap=%.0f scale=%.2f height=%.2f story=%d",
+                 int(panel.page),panel.selected,xr.frameNo,panel.buzz,panel.snap,panel.scale,panel.height,panel.story);
+        if(panel.buzz>=0)xr.vibrate(panel.buzz,.26f,.026f);
+        block=panel.open() || wasOpen || cinema || wasFilm || panel.target || !tracking.focused;
+        const auto& right=tracking.hands[1];
+        advancePressed=advance.press(cinema && !wasOpen && !panel.open() && !panel.target &&
+            tracking.focused && right.tracked,right.primary,!right.primary);
+        if(advancePressed)note("advance frame=%d",xr.frameNo);
+        if(firstPlay && !cinema && !panel.open() && !panel.target) {
+            firstPlay=false;rig.origin.ready=false;
+            const auto& e=panel.entry(panel.active);
+            if(e.group==2 || panel.active==panel.first(1))notice=0;
+            note("playing=%s index=%d frame=%d",e.key.c_str(),panel.active,xr.frameNo);
+        }
+        if(notice>=0 && !block){
+            board.showHint(tracking,notice,now+5200);
+            notice=-1;
+        }
+        rig.origin.scale=panel.scale;rig.origin.eyeHeight=panel.height;
+        Tracking game=tracking;
+        if(block)game.focused=false;
+        rig.update(game,base,gameDirection,pendingCenter,panel.snap);
         pendingCenter=false;
         listener.sync(rig);
         if(rig.pad.tool!=rig.pad.previous) {
@@ -55,13 +109,13 @@ struct Game {
             note("frame=%d tool=%d ray=(%.3f %.3f %.3f)",xr.frameNo,int(rig.pad.tool),
                  rig.pad.ray.q.forward().x,rig.pad.ray.q.forward().y,rig.pad.ray.q.forward().z);
         }
-        const auto event=shortcuts.update(tracking,rig.pad.tool==Tool::None,GetTickCount64());
-        if(event.reset) {
+        const auto event=shortcuts.update(tracking,!block && rig.pad.tool==Tool::None,now);
+        if(event.reset || panel.checkpoint) {
             resetPressed=true;
             note("checkpoint requested frame=%d",xr.frameNo);
             xr.vibrate(0,.44f,.06f);xr.vibrate(1,.44f,.06f);
         }
-        if(event.quit) {quitting=true;xr.end();return -1;}
+        if(event.quit || panel.quit) {quitting=true;xr.end();return -1;}
         captured=0;eye=-1;
         return 1;
     }
@@ -91,16 +145,15 @@ extern "C" DWORD WINAPI GetGamepadState(DWORD i, XINPUT_STATE* state) {
     state->dwPacketNumber=++sequence;
     if(!app || app->failed)return ERROR_SUCCESS;
     auto& g=state->Gamepad;
-    if(!app->began) {
-        // Only on the play area's "press a key" loading screen.
-        auto t=GetTickCount64()-app->armedAt;
-        if(t>150 && (t%1100)>825)g.wButtons=XINPUT_GAMEPAD_A;
-        return ERROR_SUCCESS;
-    }
+    if(!app->began || app->departing)return ERROR_SUCCESS;
+    if(app->resetPressed)g.wButtons|=XINPUT_GAMEPAD_BACK;
+    if(app->panel.radio)g.wButtons|=XINPUT_GAMEPAD_DPAD_LEFT;
+    if(app->panel.nextSong)g.wButtons|=XINPUT_GAMEPAD_DPAD_RIGHT;
+    if(app->advancePressed)g.wButtons|=XINPUT_GAMEPAD_A;
+    if(app->block)return ERROR_SUCCESS;
     auto& p=app->rig.pad;
     g.sThumbLX=axis(p.moveX);g.sThumbLY=axis(p.moveY);
     g.sThumbRX=axis(p.cutX);g.sThumbRY=axis(p.cutY);
-    if(app->resetPressed)g.wButtons|=XINPUT_GAMEPAD_BACK;
     if(p.jump)g.wButtons|=XINPUT_GAMEPAD_A;
     if(p.tool==Tool::Laser)g.wButtons|=XINPUT_GAMEPAD_LEFT_SHOULDER;
     if(p.tool==Tool::Rocket)g.wButtons|=XINPUT_GAMEPAD_RIGHT_SHOULDER;
@@ -112,21 +165,78 @@ extern "C" DWORD WINAPI SetGamepadVibration(DWORD i,XINPUT_VIBRATION*) {
 }
 
 extern "C" int tb_start(lua_State* L) {
-    if(app) {app->xr.stop();app.reset();}
-    if(auto f=std::fopen("TinyVR.log","w"))std::fclose(f);
-    app=std::make_unique<Game>();
-    note("TinyAndBigVR start scale=%.3f eyeHeight=%.3f snap=%.1f",app->rig.origin.scale,app->rig.origin.eyeHeight,app->snap);
+    if(!app) {
+        app=std::make_unique<Game>();
+        note("TinyAndBigVR start scale=%.3f eyeHeight=%.3f snap=%.1f",app->panel.scale,app->panel.height,app->panel.snap);
+    }
+    app->enter(int(num(L,1)),int(num(L,2)));
     lua_pushnumber(L,1);return 1;
+}
+extern "C" int tb_entry(lua_State* L) {
+    return call(L,[&](Game& g){
+        auto wide=[&](int n){
+            const char* text=lua_tostring(L,n);
+            if(!text)throw std::runtime_error("Texto de fase ausente");
+            int len=int(std::strlen(text));
+            int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text,len,nullptr,0);
+            if(count<1 || count>160)throw std::runtime_error("Texto de fase invalido");
+            std::wstring result(count,L'\0');
+            MultiByteToWideChar(CP_UTF8,0,text,len,result.data(),count);
+            return result;
+        };
+        const char* key=lua_tostring(L,1);
+        if(!key)throw std::logic_error("Fase sem identificador");
+        g.panel.entries.push_back({key,wide(2),wide(3),wide(4),int(num(L,5)),int(num(L,6))});
+        return 0;
+    });
+}
+extern "C" int tb_pick(lua_State* L){
+    const int mask=int(num(L,1));
+    if(app && (mask==1 || mask==2 || mask==4)){
+        app->rig.available|=mask;
+        app->notice=mask;
+        note("pickup=%d tools=%d",mask,app->rig.available);
+    }
+    return 0;
+}
+extern "C" int tb_story(lua_State* L){
+    bool story=app?(app->panel.story && app->panel.hasGame):config("TINYVR_STORY",0,0,1)>0;
+    lua_pushnumber(L,story?1:0);return 1;
+}
+extern "C" int tb_route(lua_State* L) {
+    if(app && !app->departing) {
+        auto dest=int(num(L,1));
+        if(dest==0 || app->panel.valid(dest)){
+            app->scheduled=dest==0?-1:dest;
+            note("end stage=%d next=%d frame=%d",app->panel.active,dest,app->xr.frameNo);
+        } else note("ERROR fase de destino desconhecida");
+    }
+    return 0;
 }
 extern "C" int tb_begin(lua_State* L) {
     return call(L,[&](Game& g){
         g.farPlane=float(num(L,7));
         g.rig.rocketArmed=num(L,8)>0;
         g.rig.cutting=num(L,9)>0;
-        int result=g.frame(vectorAt(L,1),vectorAt(L,4));
+        int result=g.frame(vectorAt(L,1),vectorAt(L,4),num(L,10)>0);
         lua_pushnumber(L,result);
-        return 1;
+        lua_pushnumber(L,g.panel.open()?1:0);
+        lua_pushnumber(L,g.cinema?1:0);
+        lua_pushnumber(L,g.panel.target);
+        return 4;
     });
+}
+extern "C" int tb_film(lua_State* L){
+    return call(L,[&](Game& g){g.board.captureFilm();return 0;});
+}
+extern "C" int tb_leave(lua_State*){
+    if(app) {
+        app->departing=true;
+        app->block=true;
+        app->rig.disarm();
+        app->shortcuts={};
+    }
+    return 0;
 }
 extern "C" int tb_aim(lua_State* L) {
     return call(L,[&](Game& g){
@@ -138,7 +248,7 @@ extern "C" int tb_aim(lua_State* L) {
 extern "C" int tb_pointer(lua_State* L) {
     return call(L,[&](Game& g){
         int i=int(num(L,1));
-        if(i<0 || i>1 || !g.rig.tracked[i])return 0;
+        if(i<0 || i>1 || !g.rig.tracked[i] || !g.rig.equipped(i))return 0;
         auto const& r=g.rig;
         auto const& target=(i==1 && r.pad.tool==Tool::Laser)?r.pad.ray:r.aim[i];
         push(L,target.p);push(L,target.q.forward());
@@ -207,6 +317,7 @@ extern "C" int tb_draw(lua_State* L) {
 extern "C" int tb_capture(lua_State* L) {
     return call(L,[&](Game& g){
         if(g.eye<0 || g.eye>1) throw std::logic_error("Captura fora da cena");
+        g.board.draw(g.panel,g.tracking,g.eye,g.cinema,g.rig.available,g.now);
         g.xr.submit(g.eye,g.rig.projection[g.eye].crop);
         ++g.captured;
         return 0;
@@ -240,7 +351,7 @@ extern "C" int tb_stats(lua_State* L) {
 extern "C" int tb_stop(lua_State*) {
     if(app) {
         note("stopped completed=%d failed=%d",app->rendered,app->failed);
-        app->xr.stop();app.reset();
+        app->board.release();app->xr.stop();app.reset();
     }
     return 0;
 }

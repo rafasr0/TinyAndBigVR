@@ -213,6 +213,19 @@ class Isolation(unittest.TestCase):
         self.assertEqual(self.game.wait.call_count, 2)
         self.assertEqual(self.profiles.call_count, 2)
 
+    def test_fatal_lab_message_has_no_unattended_prompt(self):
+        def fatal(**kwargs):
+            if kwargs:
+                run.write("logfile.txt", self.log + "\n[kernel] Kernel switch to State: KERNEL_ERROR")
+                raise run.subprocess.TimeoutExpired("practice", 1)
+            return 0
+        self.game.poll.return_value = None
+        self.game.wait.side_effect = fatal
+        self.assertEqual(self.play("--lab"), 30)
+        self.game.terminate.assert_called_once_with()
+        self.assertEqual(self.game.wait.call_count, 2)
+        self.assertEqual(self.profiles.call_count, 2)
+
     def test_stats_checked_before_optional_capture_copy(self):
         for record in ("Stored stats to Steam", "Stored achievement to Steam"):
             with self.subTest(record=record):

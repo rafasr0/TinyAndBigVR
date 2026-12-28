@@ -1,93 +1,69 @@
 # TinyAndBigVR
 
-Protótipo de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers**. O seletor em VR cobre as seis fases da campanha, os sete desafios retrô, a abertura e o epílogo da versão Steam de 64 bits para Windows, build 514136. A simulação do jogo roda uma vez por quadro e a câmera desenha duas vistas com a pose e o campo de visão de cada olho. As ferramentas são modelos originais do mod.
+**English** · [Português (Brasil)](docs/pt-BR.md)
 
-Os testes com o jogo instalado usam poses simuladas de cabeça e controles. Cobrem menus, entradas e saídas de fase, legendas, créditos, cortes, gancho, foguete, caminhada e salto. Os testes de transição acionam eventos de saída e deixam a resolução dos desafios e o combate completo para uma partida jogada. A experiência física no Quest 3 via Virtual Desktop ainda precisa de validação. O protótipo requer um PC com GPU NVIDIA e suporte a WGL_NV_DX_interop2.
+Cut rock with a sweep of your right hand, pull it closer with your left, then attach a rocket and send it flying. TinyAndBigVR is a first-person PCVR mod for [Tiny and Big: Grandpa's Leftovers](https://store.steampowered.com/app/205910/). It uses OpenXR to render a separate view for each eye and track the headset and both controllers in six degrees of freedom.
 
-## Uso neste PC
+> **Experimental source preview.** You need to build the mod on Windows. Testing so far used the installed Steam game with simulated headset and controller input. Physical headset testing is pending. There is no prebuilt installer.
 
-1. Conecte o Quest 3 ao PC pelo Virtual Desktop e abra **Testar-Quest.cmd**. O atalho identifica o runtime OpenXR e abre uma sala de teste sem iniciar Tiny and Big nem acessar os saves. Para só consultar a conexão, use **Verificar-OpenXR.cmd**.
-2. Na sala, incline a cabeça de lado e confira se a régua de um metro e os alvos permanecem no lugar. Experimente os dois gatilhos e B, um por vez. O painel confirma os três comandos. Mantenha Y por 1,6 segundo ou pressione Esc no teclado para sair do teste.
-3. Para jogar, deixe a Steam aberta, feche outras sessões de Tiny and Big e abra **Jogar-VR.cmd**. Olhe para a frente. Aponte para uma opção e aperte o gatilho de qualquer mão. Também pode usar o analógico esquerdo e A. Pressione X para trazer o painel à sua frente.
+[Download source ZIP](https://github.com/rafasr0/TinyAndBigVR/archive/refs/heads/main.zip) · [Build and play](#build-and-play) · [Controls](#touch-controls) · [Test coverage](#test-coverage)
 
-| Atalho | Área |
+## What you need
+
+| Component | Requirement |
 | --- | --- |
-| Jogar-VR.cmd | Menu inicial em VR, com o jogo em pausa |
-| Penhasco-VR.cmd | Penhasco (01bcliff), com uma pedra clara à direita para praticar o corte |
-| Ponte-VR.cmd | Ponte (02bridge), com vista aberta do desfiladeiro e da pirâmide |
-| Piramide-VR.cmd | Entrada da pirâmide (04pyramid) |
+| Game | The Windows x64 Steam edition, build **514136**, installed on your PC. The launcher checks the executable and stops on other builds. |
+| Graphics | An NVIDIA GPU with `WGL_NV_DX_interop2`. OpenGL and the OpenXR runtime must use the same GPU. |
+| VR | A PC OpenXR runtime with Direct3D 11, positional tracking and two motion controllers. The target setup is Quest 3 over Virtual Desktop with Touch controllers. Runtime compatibility is still unverified on hardware. |
+| Build tools | [Python 3.12](https://www.python.org/downloads/windows/) and [LLVM-MinGW for Windows x64](https://github.com/mstorsjo/llvm-mingw/releases). Put the toolchain's `bin` directory on your PATH so `clang`, `clang++` and `llvm-ar` are available. |
+| Storage | Allow about 3 GB for the working copy and dependencies, plus extra space for optional test captures. |
 
-O mod usa o runtime OpenXR ativo no Windows com Direct3D 11. O Virtual Desktop é a conexão com o PC. O nome do runtime aparece ao abrir **Verificar-OpenXR.cmd**, sem precisar escolher VDXR ou SteamVR no mod. O script preserva a configuração atual. A compatibilidade de cada runtime com esta versão ainda depende de teste no headset.
+## Build and play
 
-- Se aparecer `No OpenXR runtime available` ou `Nenhum runtime OpenXR disponivel`, conecte o Quest no Virtual Desktop e confira a opção de OpenXR no Streamer. Se já usa SteamVR, abra-o antes de repetir a verificação.
-- Se o nome do runtime aparecer junto de `Headset not ready` ou `Sem headset pronto`, confira se a sessão do headset está conectada ao PC.
-- Se a verificação passar, experimente a ponte para observar a escala ou o penhasco para testar as ferramentas.
+1. Extract the source ZIP into a writable folder **outside the Steam library and the game directory**. Open PowerShell in the folder containing this README.
+2. Run `python scripts/build.py`. The build downloads Lua 5.1.5 and the Khronos OpenXR loader into `local/deps`, checks the archive hashes and compiles the mod. Rebuild after updating the C++ code.
+3. Connect the headset to the PC. Run `.\Testar-Quest.cmd` to try a separate test room before launching the game. Lean sideways to check that the ruler stays put. Try both triggers and B, then hold Y for 1.6 seconds or press Esc to leave the test.
+4. Keep Steam running and close any other copy of the game. Run `.\Jogar-VR.cmd` to open the VR menu. Point with either hand and squeeze the trigger, or use the left stick and A. Press X to move the menu in front of you.
+5. Choose **Levels → Cliff** for a quick laser test. Look for a pale rock to your right. **New campaign** starts with the opening film and the tutorial, where you collect your tools as you play.
 
-A sala de teste usa a mesma renderização das ferramentas e o mesmo envio de imagens do mod. Os alvos indicam a direção da mira. A confirmação no painel registra a entrada do controle, independentemente de onde o usuário apontou. A física dos objetos pertence ao jogo. A sala fecha automaticamente após três minutos de teste e deixa um relatório em `evidence/quest`. O teste não mede a altura física do usuário.
-
-Para uma demonstração automática no monitor, use **Previa.cmd** com a Steam aberta. Essa prévia usa um runtime de teste apenas no processo iniciado e termina sozinha. Uma gravação em MP4, quando disponível em `evidence`, pode ser vista sem iniciar o jogo.
-
-## Menu em VR
-
-O mod inicia em inglês. No menu inicial ou durante a pausa, abra **Settings → Language → Português (Brasil)**. A marca de seleção mostra o idioma ativo. Para voltar ao inglês, escolha **Ajustes → Idioma → English**. Use **B** para voltar uma tela ou **Y** para retomar a partida.
-
-A troca vale na hora para menus, nomes de fases, dicas, comandos e botões das legendas. A tradução brasileira é do mod. O texto dos diálogos, as cenas e os créditos originais continuam em inglês. Ao sair normalmente pelo headset, o idioma fica salvo em `local/preferences.json` e passa a valer também nos atalhos de fase, na verificação OpenXR e na sala de teste. Restaurar os ajustes de conforto preserva o idioma. As simulações iniciam em inglês e não gravam preferências.
-
-- **New campaign** (Nova campanha) exibe a abertura e leva ao tutorial. A mochila fica à frente. As ferramentas aparecem conforme o personagem as encontra.
-- **Levels** (Fases) abre Tutorial, Penhasco, Ponte, Pirâmide, Interior ou Confronto final. **Retro challenges** (Desafios retrô) leva às sete salas de treino, cada uma com seu conjunto de ferramentas. A seleção direta começa com uma entrada curta. Para ver as introduções, ative **Settings → Level intros** (Ajustes → Aberturas).
-- **Cutscenes** (Cenas) exibe a abertura ou o epílogo. A câmera do jogo se move dentro de uma tela fixa no espaço. X reposiciona a tela. As legendas usam o texto em inglês da instalação e indicam **A** quando a cena espera confirmação. O epílogo mostra as 18 páginas de créditos e volta ao menu.
-- Toque em **Y** para pausar. O cenário para enquanto a cabeça e os controles continuam rastreados. No painel, **B** volta e **Y** retoma. É possível voltar ao checkpoint, recomeçar uma fase, escolher outro destino e consultar os controles. Na abertura e no epílogo, o painel oferece pular e rever a cena.
-- **Settings** (Ajustes) inclui giro, escala e altura dos olhos. Durante o jogo também oferece rádio e troca de música. Os ajustes de conforto, a opção de aberturas e a última fase jogada ficam em `local/preferences.json` após encerrar uma sessão de headset normalmente. **Replay last level** (Repetir última fase) recomeça a fase. Os atalhos diretos mantêm a entrada curta.
-
-## Controles Touch
-
-| Controle | Ação |
-| --- | --- |
-| Analógico esquerdo | Andar na direção da cabeça ou para os lados |
-| Analógico direito | Girar em passos de 30 graus |
-| A | Pular, confirmar no menu ou avançar uma fala sinalizada |
-| X | Recentralizar a posição dos olhos sem girar o mundo, ou reposicionar o menu e o telão |
-| Gatilho direito | Apontar, segurar para fixar o ponto de corte, mover a mão e soltar para cortar |
-| Gatilho esquerdo | Segurar até o gancho prender. Recuar a mão para puxar ou andar para trás |
-| B | Tocar para fixar o foguete. Quando ele chegar, apertar de novo e segurar para dar empuxo |
-| Empunhadura direita + gatilho direito | Alternativa ao botão B |
-| Pressionar os dois analógicos por 0,7 s | Voltar ao checkpoint |
-| Toque em Y | Pausar ou retomar |
-| Y por 1,6 s | Encerrar a sessão |
-
-Após perder o foco ou o rastreamento, solte os botões e devolva os analógicos ao centro antes de usá-los novamente. O runtime pode selecionar o perfil Touch clássico ou Touch Plus. O log registra o perfil de cada mão quando o runtime sinaliza uma mudança.
-
-O laser mantém o primeiro ponto escolhido. Olhar para outro lado não muda o gesto de corte. Há uma ferramenta ativa de cada vez. O indicador no objeto mostra a interseção com a geometria e o jogo decide o que pode ser afetado. A corda usa o ponto fixado pelo jogo. Para puxar pelo analógico, recue até a corda ficar esticada. A puxada física adiciona força apenas ao corpo móvel conectado, com limites de distância, massa e velocidade.
-
-## Escopo e dados
-
-O projeto prepara uma cópia em `local/runtime` usando a instalação do próprio jogador. Um verificador de versão bloqueia executáveis incompatíveis. A cópia do executável seleciona a persistência local, mantém inativa a publicação de estatísticas e conquistas do perfil de prática e usa o módulo de controle do mod. As bibliotecas da Steam permanecem intactas. A execução usa o cliente, a licença e o aplicativo da Steam e pode contar como tempo de jogo.
-
-A prévia e os testes com o jogo usam um save diferente do usado para jogar em VR. O iniciador preserva o save de prática durante a simulação e o recoloca ao fechar. Se o próprio iniciador for encerrado à força, veja a [recuperação da cópia de prática](docs/validacao.md#save-de-prática).
-
-O log da cópia deve indicar `Steam Cloud disabled`. Os avisos `Couldn't update stat on Steam` e `Couldn't unlock achievement on Steam` são esperados, pois o jogo segue o caminho em que o envio está desativado. O iniciador compara os arquivos de save do aplicativo antes e depois de cada execução e verifica se o jogo registrou envios. As versões iniciais de desenvolvimento ainda permitiam contadores externos. Use a versão atual de `main`.
-
-O repositório contém só o código do projeto e a documentação. A cópia, o perfil local, as dependências e as gravações ficam fora do Git. A posição e a orientação do ouvinte do OpenAL seguem a cabeça quando há um contexto de áudio disponível. O painel do mod substitui a navegação da interface plana. O texto dos efeitos de quadrinhos diminui perto da câmera para preservar a visão das ferramentas. Cada fase usa a simulação original e a sessão OpenXR continua aberta durante as trocas.
-
-## Compilar em outro PC
-
-Requer Python 3.12, LLVM-MinGW x64 com `clang`, `clang++` e `llvm-ar` no PATH, Windows e a build indicada. O script baixa Lua 5.1.5 e o carregador OpenXR da Khronos na pasta local e verifica os hashes. A instalação é procurada nas bibliotecas padrão deste projeto. Para outro local, defina `TINYVR_GAME` com a pasta que contém `assets` e `bin64`.
+**Different Steam library?** The launcher checks `D:\SteamLibrary` and Steam under `Program Files (x86)`. For another library, set the path to the directory containing `assets` and `bin64` in the same PowerShell window you use to launch the mod.
 
 ```powershell
-python scripts/build.py --lab
-python tests/test_isolation.py
-python tests/test_campaign.py
-python tests/test_device.py
-python scripts/run.py --lab --scene tour --frames 1440 --validation
-python tests/verify.py
-python tests/verify_campaign.py
-python scripts/run.py --check
+$env:TINYVR_GAME = 'E:\SteamLibrary\steamapps\common\TinyAndBig'
+.\Jogar-VR.cmd
 ```
 
-O [roteiro de validação](docs/validacao.md) explica os testes sem Steam, os testes de física e campanha, a gravação local e a conferência no headset.
+**OpenXR unavailable?** Run `.\Verificar-OpenXR.cmd` to check the active runtime. If you see error `-51`, connect the headset and check the runtime selection in Virtual Desktop Streamer. If you use SteamVR, start it first. The mod leaves the system's runtime selection unchanged.
 
-Após editar C++, rode novamente o primeiro comando ou passe `--build` ao iniciador. Os testes guardam imagens e relatórios em `evidence`. O log do mod fica em `local/runtime/TinyVR.log`.
+## Touch controls
 
-Para ajustar a escala e o giro em uma sessão, use `python scripts/run.py --menu --scale 0.64 --height 0.35 --turn 30 --size 2048`. A escala é expressa em unidades de jogo por metro e afeta cabeça, distância interpupilar e mãos igualmente. Reduzi-la faz o mundo parecer maior. A altura é o deslocamento vertical dos olhos em relação à origem do personagem. O tamanho é o lado da imagem interna em pixels antes do recorte por olho.
+| Input | Action |
+| --- | --- |
+| Left stick / right stick | Move relative to your head / snap turn |
+| A | Jump, confirm a menu item or advance a marked line of dialogue |
+| Right trigger | Aim, hold to set the first point, move your hand and release to cut |
+| Left trigger | Hold to hook a rock, then pull your hand back or walk backwards |
+| B | Tap to attach a rocket, then hold for thrust. In a menu, go back. |
+| X | Recenter your view, the menu or the cinema screen |
+| Y | Tap to pause or resume. Hold for 1.6 seconds to quit. |
+| Both thumbstick buttons | Hold for 0.7 seconds to return to the last checkpoint |
 
-Projeto independente, sem vínculo com os estúdios do jogo ou os fabricantes de hardware.
+The level selector includes six campaign levels, seven retro challenges, the opening and the epilogue. Cutscenes play on a screen fixed in VR space. **Settings** adjusts snap turn, world scale, eye height and level intros. A lower scale makes the world feel larger.
+
+The interface starts in English. Choose **Settings → Language → Português (Brasil)** from the main or pause menu to switch the mod's labels and tips. Choose **Ajustes → Idioma → English** to switch back. Story dialogue remains in English. Exiting a headset session normally saves your preferences.
+
+## Game files and saves
+
+The launcher prepares a separate copy in `local/runtime` using your own game files. Run the launchers from the mod folder. The repository contains only the mod source, launchers, tests and documentation. The working copy uses a separate practice save, disables Steam Cloud saves and prevents practice stats and achievements from being uploaded. Steam may count playtime.
+
+Keep `local/runtime/default.save` and `local/preferences.json` when moving or updating the mod. Simulations use another save. If a simulation was forcibly interrupted, close the game and the launcher, then back up the entire `local` folder. If `local/practice.pending` exists, it holds the practice save. Move any simulation file out of `local/runtime/default.save` before restoring the practice save to that path. A `local/simulation.pending` marker instead means there was no practice save yet. In that case, move the simulation save and the empty marker outside `local` before playing again. Leave the Steam folder untouched.
+
+## Test coverage
+
+Tests on Steam build **514136** exercised stereo rendering, controller input, menus, tool interactions, all level entries, subtitles and credits. Some progression tests trigger exits directly. Completing every puzzle and the boss fight, comfort, physical scale, latency and sustained frame rate still need hands-on testing.
+
+To run the simulated controller room without starting the game, use `python tests/test_device.py`. With Steam open, `python tests/verify_campaign.py --case language` exercises the in-game language selector with simulated input. The [validation guide in Portuguese](docs/validacao.md) covers the other test cases.
+
+For a [test report](https://github.com/rafasr0/TinyAndBigVR/issues), include the game build, mod revision, GPU, headset, runtime name, controller model and what happened. Describe whether you tested on hardware or used the simulator. Share only relevant log excerpts with personal information removed.
+
+Independent community project. No affiliation with the game's developers, publisher or hardware vendors.

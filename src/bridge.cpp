@@ -15,7 +15,7 @@ struct Game {
     Tracking tracking{};
     Rig rig{};
     int eye=-1;
-    bool began=false;
+    bool began=false,latched=false;
     float farPlane=1100, snap=30;
     int captured=0, rendered=0;
     bool pendingCenter=false, quitting=false, failed=false;
@@ -46,7 +46,7 @@ struct Game {
             note("frame=%d tool=%d ray=(%.3f %.3f %.3f)",xr.frameNo,int(rig.pad.tool),
                  rig.pad.ray.q.forward().x,rig.pad.ray.q.forward().y,rig.pad.ray.q.forward().z);
         }
-        if(tracking.hands[0].secondary && tracking.focused) {
+        if(tracking.hands[0].secondary && rig.tracked[0] && tracking.focused) {
             if(!exitSince)exitSince=GetTickCount64();
             else if(GetTickCount64()-exitSince>1600)quitting=true;
         } else exitSince=0;
@@ -109,6 +109,8 @@ extern "C" int tb_start(lua_State* L) {
 extern "C" int tb_begin(lua_State* L) {
     return call(L,[&](Game& g){
         g.farPlane=float(num(L,7));
+        g.rig.rocketArmed=num(L,8)>0;
+        g.rig.cutting=num(L,9)>0;
         int result=g.frame(vectorAt(L,1),vectorAt(L,4));
         lua_pushnumber(L,result);
         return 1;
@@ -131,12 +133,40 @@ extern "C" int tb_pointer(lua_State* L) {
         lua_pushnumber(L,int(r.pad.tool));lua_pushnumber(L,r.pad.pull);return 8;
     });
 }
+extern "C" int tb_muzzle(lua_State* L) {
+    return call(L,[&](Game& g){
+        auto& r=g.rig;
+        if(!r.tracked[1])return 0;
+        push(L,r.aim[1].p+r.aim[1].q.forward()*(.218f*r.origin.scale));
+        return 3;
+    });
+}
 extern "C" int tb_hit(lua_State* L) {
     return call(L,[&](Game& g){
         int i=int(num(L,1));
         if(i<0 || i>1)return 0;
         Vec p=vectorAt(L,2),n=vectorAt(L,5);
         if(p.finite() && n.finite())g.rig.hits[i]={p,n.unit(),true,num(L,8)>0};
+        return 0;
+    });
+}
+extern "C" int tb_guide(lua_State* L) {
+    return call(L,[&](Game& g){
+        auto& r=g.rig;
+        if(r.pad.tool!=Tool::Laser)return 0;
+        Vec swipe=r.flatRight*r.pad.cutX+r.flatUp*r.pad.cutY;
+        if(swipe.length()<.02f)return 0;
+        push(L,swipe*(.175f/Rig::spans));lua_pushnumber(L,Rig::spans);
+        return 4;
+    });
+}
+extern "C" int tb_sample(lua_State* L) {
+    return call(L,[&](Game& g){
+        int k=int(num(L,1))+Rig::spans;
+        Vec p=vectorAt(L,2);
+        if(k>=0 && k<=Rig::spans*2 && p.finite()){
+            g.rig.line[k]=p;g.rig.pointValid[k]=true;
+        }
         return 0;
     });
 }
@@ -172,6 +202,8 @@ extern "C" int tb_capture(lua_State* L) {
 }
 extern "C" int tb_finish(lua_State* L) {
     return call(L,[&](Game& g){
+        if(g.rig.hits[0].attached && !g.latched)g.xr.vibrate(0,.71f,.057f);
+        g.latched=g.rig.hits[0].attached;
         g.xr.end();g.eye=-1;
         if(g.captured!=2)throw std::logic_error("Faltou uma das duas imagens");
         ++g.rendered;

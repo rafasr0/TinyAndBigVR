@@ -11,7 +11,12 @@ from isolate import isolated_executable, VR_SHA
 
 RUNTIME = LOCAL / "runtime"
 APP = RUNTIME / "bin64/TinyBigVR.exe"
-LEVELS = ("01bcliff",)
+INTROS = {
+    '01bcliff': 'l01bStart.lua',
+    '02bridge': 'l02_cut01_intro.lua',
+    '04pyramid': 'l04_start.lua',
+}
+LEVELS = tuple(INTROS)
 ENTRY = b'\n-- TinyAndBigVR\ndofile("tinyvr/level.lua")\n'
 
 
@@ -69,9 +74,22 @@ def prepare():
     for stage in LEVELS:
         name = f'assets/levels/episode1/{stage}/{stage}.lua'
         write(name, (src / name).read_bytes() + ENTRY)
-    # A standalone play area, with no long forced camera move at the start.
-    write('assets/levels/episode1/cutscenes/01bcliff/l01bStart.lua',
-          (ROOT / 'lua/cliff_start.lua').read_bytes())
+        # Keep environment, object and trigger setup from the owner's
+        # files. Enter at the point where camera control normally returns.
+        intro = f'assets/levels/episode1/cutscenes/{stage}/{INTROS[stage]}'
+        if stage == '01bcliff':
+            write(intro, (ROOT / 'lua/cliff_start.lua').read_bytes())
+        else:
+            data = (src / intro).read_bytes()
+            prefix, split, _ = data.partition(b'scenario:slipIntoCutsceneCamera')
+            if not split or b'scenario:startDark()' not in prefix:
+                raise RuntimeError('Introdução incompatível em ' + stage)
+            prefix = prefix.replace(b'scenario:freeze()', b'').replace(
+                b'scenario:startDark()', b'scenario:startBright()').replace(
+                b'scenario:setTinyCameraDistance(0)', b'')
+            if stage == '02bridge':
+                prefix += b'\nscenario:warp("tiny","navpoint05",true)\n'
+            write(intro, prefix + (ROOT / 'lua/explore.lua').read_bytes())
     for name in ('level.lua', 'view.lua', 'pointers.lua'):
         copy(ROOT / 'lua' / name, RUNTIME / 'tinyvr' / name)
     for name in ('tools.lua', 'capture.lua'):

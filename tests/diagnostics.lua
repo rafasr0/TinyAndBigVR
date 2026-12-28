@@ -4,7 +4,7 @@ return function(note, stats)
   return function(level,actor)
     local i,pairsDone=stats()
     local state=""
-    for _,s in ipairs({"AIM","CUT","ROPE","ROCKET"}) do
+    for _,s in ipairs({"AIM","CUT","ROPE","ROCKET","DEAD","CUTSCENE"}) do
       if actor:stateIs(Tiny["STATE_"..s]) then state=state..s end
     end
     if state=="" then state="idle" end

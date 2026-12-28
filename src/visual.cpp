@@ -130,10 +130,25 @@ struct Painter {
     }
     void glove(float sign,bool down,Color accent) {
         // Palm, leather wrist seal, layered canvas cuff.
-        Vec wrist={sign*6,-68,-43},arm={sign*10,-87,-95};
-        tube(arm,wrist,48,42,seal,10,2);
-        tube(arm+Vec{0,5,11},wrist,47,44,leather);
-        tube(arm+Vec{0,9,24},arm+Vec{0,12,31},48,48,accent);
+        Vec wrist={sign*5,-66,-36},arm={sign*11,-92,-76};
+        Vec along=(wrist-arm).unit();
+        tube(arm,wrist,42,40,seal,12,1.8f);
+        tube(arm+along*5,wrist,43,42,leather,12,1);
+        tube(arm+along*8,arm+along*15,45,45,accent,12,.85f);
+        tube(arm+along*19,arm+along*23,44,44,ochre,12,.6f);
+        tube(arm+along*26,arm+along*41,45,44,rubber,12,1);
+        // Padded return at the wrist and small rivets on the strap.
+        tube(arm-along*7,arm,37,43,leather,12,.9f);
+        tube(arm-along*10,arm-along*7,28,34,seal,12,.6f);
+        tube(arm-along*13,arm-along*10,17,27,rubber,12,.4f);
+        for(float side:{-1.f,1.f}){
+            Vec a=arm+along*34+X*(side*40);
+            tube(a,a+X*(10*side),9,9,ochre,8,.9f);
+            tube(a+X*(10*side),a+X*(12*side),4,4,ivory,6,.5f);
+        }
+        Vec clasp=arm+along*33+Vec{0,34,-24};
+        box(clasp,{12,5,6},ochre);
+        box(clasp+Vec{0,4,-4},{6,2,2},ivory,.5f);
         tube(wrist,Vec{0,-55,-6},39,42,rubber,10,1.75f);
         tube({0,-98,-16},{0,-12,5},33,39,leather,9,1.4f);
         box({0,-45,7},{16,56,17},seal);
@@ -154,7 +169,7 @@ struct Painter {
         box({0,-98,-14},{22,6,21},rubber);
         box({0,-99,-36},{14,3,2},accent,.55f);
     }
-    void gauge(float z,float radius,Color accent,int ticks) {
+    void gauge(float z,float radius,Color accent,int ticks,float power) {
         barrel(z-5,z,radius,radius,seal,12,.9f);
         barrel(z-8,z-5,radius-3,radius-3,lightMetal,12,.5f);
         barrel(z-9,z-8,radius-6,radius-6,ink,12,.25f);
@@ -164,11 +179,12 @@ struct Painter {
             box(Vec{0,0,z-10}+n*(radius-11),{1.2f,1.9f,.7f},accent,0,true);
         }
         Vec pivot{0,-2,z-11};
-        tube(pivot,pivot+Vec{-.46f,.8f,0}*(radius-10),2,.8f,ivory,6,0,true);
+        float angle=2.27f-1.52f*power;
+        tube(pivot,pivot+Vec{std::cos(angle),std::sin(angle),0}*(radius-10),2,.8f,ivory,6,0,true);
         tube(pivot,pivot-Z*1.5f,2.6f,2.6f,accent,8,0,true);
     }
 
-    void laser(bool active) {
+    void laser(bool active,float strength) {
         barrel(-42,37,35,40,blue,10,2);
         barrel(-43,-33,37,37,ochre);
         barrel(-33,-28,38,38,ivory);
@@ -195,14 +211,14 @@ struct Painter {
         barrel(173,180,30,29,active?snow:cyan,10,.4f,true);
         barrel(196,206,20,20,ivory);
         barrel(207,219,18,13,cyan,10,.4f,true);
-        gauge(-43,29,active?snow:cyan,7);
+        gauge(-43,29,active?snow:cyan,7,strength);
     }
-    void hook(bool active) {
+    void hook(bool active,float pull) {
         barrel(-34,52,32,34,rust);
         barrel(-32,-21,34,35,orange);
         barrel(-18,6,34,34,ivory);
         barrel(8,26,34,33,orange);
-        gauge(-35,26,gold,5);
+        gauge(-35,26,gold,5,pull);
         // Transverse drum, wound cord, and a pawl.
         Vec hub{0,12,74};
         rod(hub-X*58,hub+X*58,43,seal,1.6f);
@@ -217,8 +233,10 @@ struct Painter {
             tube(hub+right*55,hub+right*61,28,26,ochre);
             tube(hub+right*61,hub+right*66,12,12,steel,6);
             Vec p=hub+right*66;
-            rod(p,p+Vec{0,16,-25},5,ivory);
-            tube(p+Vec{0,16,-25},p+Vec{0,16,-25}+right*13,8,8,rubber);
+            float wind=2.5f+pull*2*pi;
+            Vec handle=p+Vec{0,30*std::sin(wind),30*std::cos(wind)};
+            rod(p,handle,5,ivory);
+            tube(handle,handle+right*13,8,8,rubber);
             rod({s*30,-10,9},{s*44,-1,60},8,steel);
         }
         barrel(112,172,26,20,steel);
@@ -342,13 +360,14 @@ struct Pointer {
             line(pos+dir*size*.87f,pos+dir*size*1.65f,.0017f,tint,.92f);
         }
         if(right && pad.tool==Tool::Laser) {
-            Vec swipe=r.flatRight*pad.cutX+r.flatUp*pad.cutY;
-            Vec along=normal.cross(r.lockedForward.cross(swipe)).unit();
-            if(swipe.length()>.015f && along.length()>.9f){
-                Vec span=along*(d*(.03f+swipe.length()*.14f));
-                line(pos-span,pos+span,.0062f,blue,.62f);
-                line(pos-span,pos+span,.0029f,cyan,1);
-                line(pos-span,pos+span,.0011f,snow,1);
+            const Vec from=r.pad.ray.p;
+            for(int k=1;k<=Rig::spans*2;k++) {
+                if(!r.pointValid[k] || !r.pointValid[k-1])continue;
+                Vec a=from+(r.line[k-1]-from)*.993f;
+                Vec b=from+(r.line[k]-from)*.993f;
+                line(a,b,.0062f,blue,.62f);
+                line(a,b,.0029f,cyan,1);
+                line(a,b,.0011f,snow,1);
             }
         }
     }
@@ -360,13 +379,14 @@ void drawTools(const Rig& r,int eye,float farPlane) {
     auto& view=r.eyes[eye];
     for(int i=0;i<2;i++)if(r.tracked[i]) {
         Painter pen(r.aim[i],view,r.origin.scale);
-        bool rocket=r.pad.rocketMode || r.pad.tool==Tool::Rocket;
+        bool rocket=!r.cutting && (r.pad.rocketMode || r.pad.tool==Tool::Rocket);
         bool active=i?r.pad.tool==Tool::Laser || r.pad.tool==Tool::Rocket:r.pad.tool==Tool::Rope;
         pen.glove(i?1.f:-1.f,active,i?(rocket?red:jade):orange);
-        if(!i)pen.hook(active);
+        if(!i)pen.hook(active,r.pad.pull);
         else if(rocket)pen.rocket(active);
-        else pen.laser(active);
+        else pen.laser(active || r.cutting,r.cutting?1.f:std::hypot(r.pad.cutX,r.pad.cutY));
     }
+    if(r.cutting)return;
     glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_FALSE);
     glBegin(GL_QUADS);

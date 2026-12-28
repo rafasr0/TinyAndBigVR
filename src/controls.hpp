@@ -15,6 +15,10 @@ struct Contact {
 };
 struct Rig {
     Contact hits[2];
+    static constexpr int spans=6;
+    std::array<Vec,2*spans+1> line{};
+    std::array<bool,2*spans+1> pointValid{};
+    bool rocketArmed=false,cutting=false;
     Origin origin;
     Pose eyes[2],aim[2],grips[2];
     bool tracked[2]{};
@@ -30,17 +34,18 @@ struct Rig {
         leftReady=rightReady=turnReady=false;
     }
     void update(const Tracking& t,Vec base,Vec gameDirection,bool recenter,float snapDegrees) {
+        pointValid.fill(false);
         if(!t.valid){disarm();return;}
         const auto& left=t.hands[0];
         const auto& right=t.hands[1];
-        const bool resetButton=t.focused && left.primary;
+        const bool resetButton=t.focused && left.tracked && left.primary;
         if(!origin.ready || recenter || (resetButton && !recentered)) {
             origin.reset(t,gameDirection);
             disarm();
         }
         recentered=resetButton;
         if(std::abs(right.stickX)<.35f) turnReady=true;
-        if(turnReady && t.focused && std::abs(right.stickX)>.75f && pad.tool==Tool::None) {
+        if(turnReady && t.focused && right.tracked && std::abs(right.stickX)>.75f && pad.tool==Tool::None) {
             origin.snap(-std::copysign(rad(snapDegrees),right.stickX),t.center());
             turnReady=false;
         }
@@ -67,7 +72,7 @@ struct Rig {
         Tool old=pad.tool;
         Pose oldRay=pad.ray;
         pad={};pad.previous=old;
-        pad.rocketMode=right.squeeze>.55f || right.secondary;
+        pad.rocketMode=rocketArmed || right.squeeze>.55f || right.secondary;
         const bool useLeft=leftReady && left.trigger>(old==Tool::Rope?.35f:.62f);
         const bool useRight=rightReady && (right.trigger>((old==Tool::Laser || old==Tool::Rocket)?.35f:.62f) || right.secondary);
         if(old==Tool::Rope && useLeft) pad.tool=Tool::Rope;
@@ -110,11 +115,12 @@ struct Rig {
         } else if(old!=Tool::None) {
             pad.hasRay=true;pad.ray=oldRay;
         }
-        pad.jump=right.primary;
+        pad.jump=right.tracked && right.primary;
         Vec forward=origin.basis().rotate(t.forward());
         forward.y=0;
         if(forward.length()>.25f)lastFlat=forward.unit();
         Vec walk=lastFlat*dead(left.stickY)+lastFlat.cross(Y)*dead(left.stickX);
+        if(!left.tracked)walk={};
         gameDirection.y=0;
         Vec face=gameDirection.unit();
         float inv=1.f/std::max(1.f,walk.length());

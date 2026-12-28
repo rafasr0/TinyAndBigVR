@@ -12,5 +12,8 @@ EXPORTS
     tb_aim
     tb_pointer
     tb_hit
+    tb_muzzle
+    tb_guide
+    tb_sample
     tb_note
     tb_stats

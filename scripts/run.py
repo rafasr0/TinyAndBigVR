@@ -15,7 +15,7 @@ from build import ROOT, LOCAL, BUILD, BIN, build, sha
 from isolate import VR_SHA
 from prepare import RUNTIME, APP, LEVELS, copy, prepare, write
 
-SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug')
+SCENES = ('demo', 'still', 'cut', 'vertical', 'rope', 'rocket', 'loss', 'tracking', 'walk', 'turn', 'tug', 'tour', 'fall', 'explore')
 
 
 def steam_profiles():
@@ -56,7 +56,8 @@ def lab_environment(args, out, env):
     manifest.write_text(json.dumps(data), encoding="utf8")
     env.update(XR_RUNTIME_JSON=str(manifest), TINYVR_LAB="1", TINYVR_OUT=str(out),
                TINYVR_DIAGNOSTICS="1", TINYVR_SCENE=args.scene, TINYVR_FRAMES=str(args.frames),
-               TINYVR_TEST_SIZE=str(args.size), TINYVR_SHOTS=args.shots)
+               TINYVR_TEST_SIZE=str(args.size), TINYVR_SHOTS=args.shots,
+               TINYVR_RECORD_STEP=str(args.record_step))
     if args.validation:
         env.update(XR_API_LAYER_PATH=str(BIN / "api_layers"),
                    XR_ENABLE_API_LAYERS="XR_APILAYER_LUNARG_core_validation")
@@ -124,6 +125,8 @@ def run(args):
     if before != steam_profiles():
         raise RuntimeError("Houve alteração nos saves da Steam durante a sessão.")
     isolated = "[persistence] Steam Cloud disabled" in log
+    if '[steamcomponent] Stored stats to Steam' in log or '[steamcomponent] Stored achievement to Steam' in log:
+        raise RuntimeError('O jogo registrou uma atualização do perfil externo. Confira o log da cópia.')
     if lab:
         print("Saves Steam inalterados. Cópia com save local confirmado =", isolated)
     if not isolated or 'ERROR' in status or 'failed=1' in status or 'stereo=' not in status:
@@ -165,7 +168,8 @@ def parse():
     parser.add_argument("--scale", type=float)
     parser.add_argument("--height", type=float)
     parser.add_argument("--turn", type=float)
-    parser.add_argument("--frames", type=int, default=445)
+    parser.add_argument("--frames", type=int, default=890)
+    parser.add_argument("--record-step", type=int, default=0, help="gravar o olho esquerdo a cada N quadros")
     parser.add_argument("--shots", default="1,42,111,180,307,393")
     parser.add_argument("--timeout", type=int, default=45)
     args = parser.parse_args()

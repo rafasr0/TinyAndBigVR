@@ -81,7 +81,8 @@ void Headset::locateHands(Tracking& t) {
             if(!st.isActive)return false;
             XrSpaceLocation sl{XR_TYPE_SPACE_LOCATION};
             check(xrLocateSpace(s,space,frame.predictedDisplayTime,&sl),"xrLocateSpace");
-            constexpr auto need=XR_SPACE_LOCATION_ORIENTATION_VALID_BIT|XR_SPACE_LOCATION_POSITION_VALID_BIT;
+            constexpr auto need=XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT |
+                                XR_SPACE_LOCATION_POSITION_TRACKED_BIT | XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT;
             if((sl.locationFlags&need)!=need)return false;
             out=pose(sl.pose);return out.valid();
         };

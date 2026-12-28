@@ -1,6 +1,6 @@
 # TinyAndBigVR
 
-Protótipo de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers**. A área de teste é a fase **01bcliff** da versão Steam de 64 bits para Windows, build 514136. A simulação do jogo roda uma vez por quadro e a câmera desenha duas vistas com a pose e o campo de visão de cada olho. As ferramentas são modelos originais do mod.
+Protótipo de mod PCVR em primeira pessoa para **Tiny and Big: Grandpa's Leftovers**. Três áreas de teste usam a versão Steam de 64 bits para Windows, build 514136. A simulação do jogo roda uma vez por quadro e a câmera desenha duas vistas com a pose e o campo de visão de cada olho. As ferramentas são modelos originais do mod.
 
 O jogo real já foi testado com poses simuladas de cabeça e controles, inclusive cortes, gancho, foguete, caminhada e salto. A experiência física no Quest 3 via Virtual Desktop ainda precisa de validação. O protótipo requer um PC com GPU NVIDIA e suporte a WGL_NV_DX_interop2.
 
@@ -8,7 +8,13 @@ O jogo real já foi testado com poses simuladas de cabeça e controles, inclusiv
 
 1. Deixe a Steam aberta com o jogo instalado e feche outra sessão do jogo antes de iniciar o mod.
 2. Conecte o Quest 3 pelo Virtual Desktop. Abra **Verificar-OpenXR.cmd** para ver qual runtime está ativo e se há um headset pronto.
-3. Use **Jogar-VR.cmd**. Mantenha a cabeça voltada para a frente ao entrar na fase. O botão X recentraliza a visão.
+3. Abra um dos atalhos abaixo. Mantenha a cabeça voltada para a frente ao entrar na fase. O botão X recentraliza a visão.
+
+| Atalho | Área |
+| --- | --- |
+| Jogar-VR.cmd | Penhasco (01bcliff), com uma pedra clara à direita para praticar o corte |
+| Ponte-VR.cmd | Ponte (02bridge), com vista aberta do desfiladeiro e da pirâmide |
+| Piramide-VR.cmd | Entrada da pirâmide (04pyramid) |
 
 O mod usa o runtime OpenXR ativo no Windows com Direct3D 11. Pode ser VDXR ou SteamVR, conforme a configuração do PC. Se a verificação falhar, confira a conexão no Streamer e a opção de runtime OpenXR. O script não troca essa opção. Para uma demonstração automática no monitor, use **Previa.cmd** com a Steam aberta. Essa prévia usa um runtime de teste apenas no processo iniciado e termina sozinha.
 
@@ -30,9 +36,11 @@ O laser mantém o primeiro ponto escolhido. Olhar para outro lado não muda o ge
 
 ## Escopo e dados
 
-O projeto prepara uma cópia em `local/runtime` usando a instalação do próprio jogador. Um verificador de versão bloqueia executáveis incompatíveis. A cópia seleciona a persistência local do jogo e chama o módulo de controle do mod. As bibliotecas da Steam permanecem intactas. A execução ainda usa o cliente, a licença e o aplicativo da Steam e pode contar como tempo de jogo. A fase usa o modo de prática.
+O projeto prepara uma cópia em `local/runtime` usando a instalação do próprio jogador. Um verificador de versão bloqueia executáveis incompatíveis. A cópia do executável seleciona a persistência local, mantém inativa a publicação de estatísticas e conquistas do perfil de prática e usa o módulo de controle do mod. As bibliotecas da Steam permanecem intactas. A execução usa o cliente, a licença e o aplicativo da Steam e pode contar como tempo de jogo.
 
-O repositório contém só o código do projeto e a documentação. A cópia, o perfil local, as dependências e as gravações ficam fora do Git. A área de teste omite o início cinematográfico e a interface plana. Campanha completa, menus em VR e outros níveis ainda estão fora desta versão.
+O log da cópia deve indicar `Steam Cloud disabled`. Os avisos `Couldn't update stat on Steam` e `Couldn't unlock achievement on Steam` são esperados, pois o jogo segue o caminho em que o envio está desativado. O iniciador compara os arquivos de save do aplicativo antes e depois de cada execução e verifica se o jogo registrou envios. As versões iniciais de desenvolvimento ainda permitiam contadores externos. Use a versão atual de `main`.
+
+O repositório contém só o código do projeto e a documentação. A cópia, o perfil local, as dependências e as gravações ficam fora do Git. As áreas de teste omitem a abertura cinematográfica e a interface plana. Campanha completa, menus em VR e outros níveis ainda estão fora desta versão.
 
 ## Compilar em outro PC
 
@@ -40,7 +48,8 @@ Requer Python 3.12, LLVM-MinGW x64 com `clang`, `clang++` e `llvm-ar` no PATH, W
 
 ```powershell
 python scripts/build.py --lab
-python scripts/run.py --lab --scene demo --frames 890 --validation
+python scripts/run.py --lab --scene tour --frames 1440 --validation
+python tests/verify.py
 python scripts/run.py --check
 ```
 

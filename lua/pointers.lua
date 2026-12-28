@@ -22,9 +22,90 @@ local function reel(stone,contact,hand,pull)
   if accel>0 then body:addForce(dir*(accel*mass)) end
 end
 
-return function(level,actor,pointer,hit,note)
+return function(level,native,note)
+  local actor,world
+  local pointer,hit=native("pointer"),native("hit")
+  local guide,sample=native("guide"),native("sample")
+  -- A single normal from a smoothed mesh can send a long straight preview
+  -- inside the object. Intersect short sections with the real surface.
+  local function cutPreview(first,origin,forward)
+    local a,b,c,steps=guide()
+    if not steps then return end
+    local offset=Vector(a,b,c)
+    -- A subsequent traversal can reuse the storage backing the previous
+    -- intersection. Snapshot the name and distance before tracing again.
+    local name,distance=first.node.name,first.distance
+    local center=first.position
+    sample(0,center.x,center.y,center.z)
+    local function segment(k)
+      local ray=Ray()
+      local d=forward+offset*k
+      ray.origin,ray.direction=origin,d*(1/d:length())
+      local sweep=Intersector(ray)
+      level.scene:traverseIntersect(sweep,ray)
+      for _,h in pairs(sweep:intersections()) do
+        if h.frontFacing and h.distance>.16 then
+          if h.node.name~=name or math.abs(h.distance-distance)>distance*.30 then return false end
+          local p=h.position
+          sample(k,p.x,p.y,p.z)
+          return true
+        end
+      end
+      return false
+    end
+    for k=1,steps do if not segment(k) then break end end
+    for k=1,steps do if not segment(-k) then break end end
+  end
+  local muzzle=native("muzzle")
+  -- The stock effect has one axial cylinder, four rings and the emitter.
+  -- Relocate the effect just for the eye passes. Keep the game's moving
+  -- point of impact, particle simulation and cut plane intact.
+  local function alignLaser()
+    local x,y,z=muzzle()
+    local base=actor.node.translationAbsolute
+    for _,node in pairs(level.particleScene.children) do
+      if #node.children==6 and (node.translationAbsolute-base):length()<2 then
+        local rings=0
+        for _,part in pairs(node.children) do
+          if part.visual and TypeRegistry.getType(part.visual).name=="scape::visuals::Torus" then
+            rings=rings+1
+          end
+        end
+        if rings==4 then
+          if not z then
+            local wasHidden=node.hidden
+            node.hidden=true
+            return function() node.hidden=wasHidden end
+          end
+          local oldPos,oldRot=node.translation,node.rotation
+          local p=Vector(oldPos.x,oldPos.y,oldPos.z)
+          local q=Quaternion(oldRot.x,oldRot.y,oldRot.z,oldRot.w)
+          local ray=Ray()
+          ray.origin=p
+          ray.direction=q:rotate(Vector.AXIS_Z)
+          local sweep=Intersector(ray)
+          level.scene:traverseIntersect(sweep,ray)
+          local at=p+ray.direction*actor.range
+          for _,h in pairs(sweep:intersections()) do
+            if h.frontFacing and h.distance>.18 then
+              at=Vector(h.position.x,h.position.y,h.position.z)
+              break
+            end
+          end
+          local tip=Vector(x,y,z)
+          local aim=at-tip
+          if aim:length()<.001 then return end
+          node.translation=tip
+          node.rotation=Quaternion.quaternionFromVectors(Vector.AXIS_Z,aim*(1/aim:length()))
+          return function()
+            node.translation=p
+            node.rotation=q
+          end
+        end
+      end
+    end
+  end
   local lastId,stoneName
-  local world=level.worldModel
   local function attachment(hand,pull)
     local rope=world:getEntityByName("rope")
     if not rope or rope.connects1~=actor.id then return end
@@ -68,11 +149,14 @@ return function(level,actor,pointer,hit,note)
       if r.frontFacing and r.distance>.16 and r.distance<actor.range then
         local p,n=r.position,r.normal
         hit(i,p.x,p.y,p.z,n.x,n.y,n.z,0)
+        if i==1 and mode==1 then cutPreview(r,ray.origin,ray.direction) end
         return
       end
     end
   end
-  return function()
+  return function(current)
+    actor,world=current,level.worldModel
+    if actor:stateIs(Tiny.STATE_CUT) then return alignLaser() end
     update(0)
     update(1)
   end

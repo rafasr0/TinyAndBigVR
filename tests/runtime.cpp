@@ -34,6 +34,7 @@ struct Point {int hand; bool grip;};
 static std::unordered_map<XrSpace,Point> spaces;
 static ComPtr<ID3D11Device> device;
 static std::string scenario="demo";
+static int step=0;
 static Clock::time_point start;
 static std::unordered_set<int> shots;
 static std::filesystem::path folder;
@@ -64,7 +65,10 @@ float smooth(float a,float b,float x) {
 float arc(float a,float b,float x) {
     return std::sin(smooth(a,b,x)*pi);
 }
+// Longer sequence for an eye-level desktop walkthrough. All interaction
+// still goes through OpenXR actions and the normal in-game controls.
 float trigger(int side) {
+    if(scenario=="tour")return side?frame>=300 && frame<396:frame>=600 && frame<839;
     if(scenario=="rope" || scenario=="tug")return side==0 && frame>=38 && frame<258;
     if(scenario=="loss")return side==1 && frame>15 && frame<90;
     if(scenario=="demo" && side==0)return frame>=275 && frame<437;
@@ -73,14 +77,31 @@ float trigger(int side) {
 }
 float aimedX(int side) {
     float sweep=0.f;
+    if(side==1 && scenario=="tour")sweep=.248f*(smooth(307,378,frame)-smooth(416,543,frame));
     if(side==1 && (scenario=="demo" || scenario=="cut" || scenario=="vertical")) {
         sweep=.29f*(smooth(84,118,frame)-smooth(147,202,frame));
     }
     return scenario=="vertical"?0.f:sweep;
 }
 Pose head() {
+    if(scenario=="explore"){
+        float lean=arc(20,246,frame);
+        float sweep=arc(170,407,frame);
+        float lift=arc(92,390,frame);
+        return {{.076f*lean,1.60f+.018f*lift,-.060f*lean},
+                Quat::axis(Y,-.27f*lean+.46f*sweep)*Quat::axis(X,-.17f*lean+.33f*lift)*Quat::axis(Z,.036f*sweep)};
+    }
+    if(scenario=="tour"){
+        float gaze=arc(8,242,frame);
+        float center=smooth(172,306,frame)-smooth(1250,1440,frame);
+        float yaw=.72f*gaze-.295f*center-.13f*arc(428,700,frame)-.24f*arc(861,1265,frame);
+        float pitch=.52f*gaze-.07f*center+.08f*arc(451,625,frame)+.36f*arc(1220,1440,frame);
+        float lean=.105f*arc(305,500,frame)-.07f*arc(575,800,frame);
+        return {{lean,1.6f-.055f*arc(442,616,frame),-.095f*arc(263,669,frame)},
+                Quat::axis(Y,yaw)*Quat::axis(X,pitch)*Quat::axis(Z,.037f*gaze-.32f*lean)};
+    }
     float k=arc(10,74,frame);
-    if(scenario=="still" || scenario=="walk" || scenario=="tug" || scenario=="turn")k=0;
+    if(scenario=="still" || scenario=="fall" || scenario=="walk" || scenario=="tug" || scenario=="turn")k=0;
     if(scenario=="demo")k+=.68f*arc(90,177,frame)-.5f*arc(204,264,frame);
     return {{.145f*k,1.6f+.068f*k,-.09f*k},
             Quat::axis(Y,-.21f*k)*Quat::axis(X,.125f*k)*Quat::axis(Z,.09f*k)};
@@ -94,6 +115,14 @@ Pose tracked(int side,bool grip) {
         if(!side)yaw+=.85f*(1-smooth(206,267,frame)+smooth(440,505,frame));
         if(side)yaw+=.20f*arc(200,334,frame);
     }
+    if(scenario=="tour"){
+        float grab=smooth(456,582,frame)-smooth(840,943,frame);
+        float laser=smooth(161,289,frame)-smooth(403,530,frame);
+        float rocket=smooth(807,915,frame)-smooth(1194,1320,frame);
+        yaw=side?-.085f-.419f*(laser+rocket):-.073f-.458f*grab;
+        pitch=side?-.155f+.183f*laser+.145f*rocket:-.11f+.207f*grab;
+    }
+    if(!side && scenario!="demo" && scenario!="rope" && scenario!="tug" && scenario!="tour")yaw=.28f;
     yaw-=aimedX(side);
     Quat q=Quat::axis(Y,yaw)*Quat::axis(X,pitch);
     Vec p{.27f*sideSign,1.32f,-.42f};
@@ -101,6 +130,23 @@ Pose tracked(int side,bool grip) {
         float t=scenario=="demo"?smooth(334,385,frame)-smooth(440,488,frame):
                                   smooth(117,178,frame)-smooth(260,310,frame);
         p.z+=.20f*t;p.x-=.075f*t;
+    }
+    if(scenario=="explore"){
+        float f=frame/90.f;
+        p={.232f*sideSign,1.327f+.018f*std::sin(1.75f*f+side),-.477f+.014f*std::sin(1.65f*f)};
+        q=Quat::axis(Y,-sideSign*.046f-.063f*std::sin(2.1f*f+side))*
+          Quat::axis(X,-.19f+.075f*std::sin(1.2f*f))*Quat::axis(Z,-sideSign*.18f);
+    }
+    if(scenario=="tour"){
+        float pull=smooth(680,754,frame)-smooth(845,937,frame);
+        float grab=smooth(459,582,frame)-smooth(840,943,frame);
+        float use=smooth(180,283,frame)-smooth(440,557,frame)+smooth(808,908,frame)-smooth(1206,1330,frame);
+        float sweep=smooth(311,378,frame)-smooth(416,537,frame);
+        float f=frame/90.f;
+        p.x=side?.23f+.038f*use+.060f*sweep:-.24f+.050f*grab-.025f*pull;
+        p.y=1.335f+.012f*std::sin(2.f*f+side)+(side?.058f*use:.074f*grab);
+        p.z=side?-.46f-.04f*use:-.46f-.064f*grab+.210f*pull;
+        q=q*Quat::axis(Z,side?-.14f+.19f*sweep:.16f-.26f*grab);
     }
     if(grip) return {p-q.forward()*.025f,q*Quat::axis(X,-.60f)};
     return {p,q};
@@ -186,7 +232,8 @@ XR_FN(xrCreateSession)(XrInstance,const XrSessionCreateInfo* info,XrSession* out
     folder=std::filesystem::path(root);
     logFile.open(folder/"runtime.log",std::ios::trunc);
     if(auto s=std::getenv("TINYVR_SCENE"))scenario=s;
-    total=int(config("TINYVR_FRAMES",445,3,20000));
+    total=int(config("TINYVR_FRAMES",890,3,20000));
+    step=int(config("TINYVR_RECORD_STEP",0,0,90));
     if(auto list=std::getenv("TINYVR_SHOTS")){
         std::stringstream csv(list);std::string val;
         while(std::getline(csv,val,','))shots.insert(std::atoi(val.c_str()));
@@ -231,13 +278,16 @@ XR_FN(xrEnumerateViewConfigurationViews)(XrInstance,XrSystemId,XrViewConfigurati
     uint32_t size=uint32_t(config("TINYVR_TEST_SIZE",768,256,2500));
     for(int i=0;i<2;++i){
         out[i].recommendedImageRectWidth=out[i].recommendedImageRectHeight=size;
+        if(scenario=="tracking")out[i].recommendedImageRectHeight=size*9/8;
         out[i].maxImageRectWidth=out[i].maxImageRectHeight=4096;
         out[i].recommendedSwapchainSampleCount=out[i].maxSwapchainSampleCount=1;
     }
     return XR_SUCCESS;
 }
 XR_FN(xrEnumerateSwapchainFormats)(XrSession,uint32_t cap,uint32_t* n,int64_t* out){
-    *n=1;if(cap)*out=DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;return XR_SUCCESS;
+    *n=1;
+    if(cap)*out=scenario=="tracking"?DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+    return XR_SUCCESS;
 }
 XR_FN(xrCreateSwapchain)(XrSession,const XrSwapchainCreateInfo* info,XrSwapchain* out){
     auto s=std::make_unique<Chain>();
@@ -322,7 +372,7 @@ XR_FN(xrEndFrame)(XrSession,const XrFrameEndInfo* info){
             if(s!=swaps[i].get() || s->phase || s->lastFrame!=frame)return invalid("eye order");
             if(std::memcmp(&v.pose,&current[i].pose,sizeof v.pose) || std::memcmp(&v.fov,&current[i].fov,sizeof v.fov))
                 return invalid("pose or projection mismatch");
-            if((shots.contains(frame) || shots.contains(-1)) && !capture(*s,i)) return invalid("blank image or capture failed");
+            if((shots.contains(frame) || shots.contains(-1) || (step && !i && (frame-1)%step==0)) && !capture(*s,i)) return invalid("blank image or capture failed");
         }
         ++received;
     }
@@ -382,6 +432,7 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
     int i=hand(info->subactionPath);
     bool rocket=scenario=="rocket"?((frame>=32 && frame<44) || (frame>=166 && frame<293)):
                 (scenario=="demo" && ((frame>=490 && frame<502) || (frame>=649 && frame<800)));
+    if(scenario=="tour")rocket=(frame>=920 && frame<937) || (frame>=1060 && frame<1195);
     auto& name=actions.at(info->action);
     out->currentState=i==1 && ((rocket && name=="secondary") ||
         (name=="primary" && scenario=="walk" && frame>148 && frame<162));
@@ -390,6 +441,8 @@ XR_FN(xrGetActionStateBoolean)(XrSession,const XrActionStateGetInfo* info,XrActi
 XR_FN(xrGetActionStateVector2f)(XrSession,const XrActionStateGetInfo* info,XrActionStateVector2f* out){
     out->isActive=XR_TRUE;out->currentState={};
     if(!hand(info->subactionPath)){
+        if(scenario=="fall" && frame>14 && frame<135)out->currentState.x=-1.f;
+        if(scenario=="explore" && frame>=18 && frame<139)out->currentState.y=.66f;
         if(scenario=="rope" && frame>128 && frame<211)out->currentState.y=-.74f;
         if(scenario=="walk" && frame>=20 && frame<84)out->currentState.y=.72f;
         if(scenario=="walk" && frame>=94 && frame<135)out->currentState.x=.73f;

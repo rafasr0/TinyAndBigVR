@@ -12,7 +12,7 @@ local function callback(file, target)
   return hook
 end
 
-return function(level, actor, eye, note)
+return function(level, eye, note)
   local multi = level.levelRenderPass.multiPassRenderer
   local render = Renderer()
   local original = Renderer() -- keep all references owned until deinit
@@ -62,12 +62,8 @@ return function(level, actor, eye, note)
   render.passes:add(callback("tinyvr_capture.lua",final))
   -- A single native simulation tick, with both eyes rendered from that tick.
   multi.passes:clear()
-  local model = {}
-  for _,child in pairs(actor.node.children) do model[#model+1]=child end
   return function()
     assert(original)
-    for _,child in ipairs(model) do child.hidden=true end
-    actor.cameraShakeController.amplitude=0
     for i=0,1 do
       local x,y,z,qx,qy,qz,qw,fov,near = eye(i)
       assert(near,"Sessão OpenXR encerrada")
